@@ -1227,10 +1227,20 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
     platformInfo.parseObjCode = &parseObjCode;
 
+    /*
+      Init functions
+     */
+    
     hud gameHUD = {};
     sail_initialize_data sailInitData = {};
     game_camera gameCamera = SailInitialize(&sailInitData, &gameFrameworkCode, &memoryPoolCode, &platformInfo, &memory, &gameHUD);
+
+    //Take the initialzied data here and input it into our Object Assets (when need not all the time plz)
+#if ASSET_LOAD
+    WriteToObjectAssetFile();
+#endif    
     
+
     D3D_FEATURE_LEVEL levels[] = {
 	D3D_FEATURE_LEVEL_11_1,
 	D3D_FEATURE_LEVEL_11_0,

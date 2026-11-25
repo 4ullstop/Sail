@@ -827,7 +827,7 @@ UpdateBoatVectors(boat_entity* boat)
     while (relAngle > 180.0f) relAngle -= 360.0f;
     while (relAngle < -180.0f) relAngle += 360.0f;
 
-
+    
     boat->sailAngle = (r32)RAD2DEG(relAngle);
 
     v2 boatPortRange = {0.0f, -180.0f};
@@ -836,10 +836,11 @@ UpdateBoatVectors(boat_entity* boat)
     v2 sailRange = {0.0f, 90.0f};
     r32 targetRange = 0.0f;
 
+
+    boat->tiltAffect = CalculateSmoothDropOff(boat->sailAngle, 0.0f, 20.0f);	    
     if (boat->windAngle < 0.0f)
     {
 	targetRange = MapValue(boatPortRange, sailRange, boat->windAngle);
-
 	if (boat->windAngle > -45.0f)
 	{
 	    boat->movementDirection = bmd_waves;
@@ -852,6 +853,8 @@ UpdateBoatVectors(boat_entity* boat)
     else
     {
 	targetRange = -MapValue(boatStarboardRange, sailRange, boat->windAngle);
+
+
 	if (boat->windAngle < 45.0f)
 	{
 	    boat->movementDirection = bmd_waves;
@@ -863,7 +866,7 @@ UpdateBoatVectors(boat_entity* boat)
     }
 
     //higher number == move forgivness in sail rotation
-    i32 forgivenessLevel = 5;
+    i32 forgivenessLevel = 8;
     s = CalculateSmoothDropOff(boat->sailAngle, targetRange, (r32)forgivenessLevel);
 
     r32 p = 0.0f;
@@ -2036,8 +2039,48 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     
     r32 w = (r32)(sqrtf(Dot(aLenSq3, bLenSq3))) + (Dot(a, b));
     v4 quat = {v.x, v.y, v.z, w};
+
+    r32 maxTiltDeg = 33.0f;
+    r32 maxTiltRad = (r32)DEG2RAD(maxTiltDeg);
+    r32 intensity = boat->tiltAffect;
+
+
+    v4 up = {0.0f, 1.0f, 0.0f, 0.0f};
+    v4 dirXZ = {-boat->sailInfo.windDirection.x, 0.0f, -boat->sailInfo.windDirection.z, 0.0f};
+    r32 dirLenSq = VecLenSq(dirXZ).x;
+    v4 tiltAxis = {0.0f, 0.0f, 1.0f, 0.0f};
+    r32 tiltAngle = 0.0f;
+
+    
+    if (dirLenSq > 1e-6f && fabsf(intensity) > 1e-6f)
+    {
+	v4 normDir = dirXZ * (1.0f / sqrtf(dirLenSq));
+	v4 rawAxis = CrossV3(up, normDir);
+	r32 axisLenSq = VecLenSq(rawAxis).x;
+
+	if (axisLenSq > 1e-6f)
+	{
+	    tiltAxis = rawAxis * (1.0f / sqrtf(axisLenSq));
+	    tiltAngle = intensity * maxTiltRad;
+	}
+    }
+
+    r32 halfAngleF = 0.5f * tiltAngle;
+    r32 sin = sinf(halfAngleF);
+    v4 qForceTilt =
+    {
+	tiltAxis.x * sin,
+	tiltAxis.y * sin,
+	tiltAxis.z * sin,
+	cosf(halfAngleF)
+    };
+    
+
+
     v4 qTilt = QuaternionNormalize(quat);
-    v4 targetRot = QuaternionMultiply(qTilt, qYaw);
+    v4 combinedTilt = QuaternionNormalize(QuaternionMultiply(qForceTilt, qTilt));
+    v4 targetRot = QuaternionNormalize(QuaternionMultiply(combinedTilt, qYaw));
+//    v4 targetRot = QuaternionMultiply(qTilt, qYaw);
 
 
     
@@ -2046,7 +2089,7 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     v4 addedPos = {0.0f, wave.yPos, 0.0f, 0.0f};
 
     r32 baseWaterLevel = 0.0f;
-    r32 floatOffset = -2.5f;
+    r32 floatOffset = 0.0f;
     //add these to boat if you want to change them
     r32 stiffnessY = 40.0f;
     r32 dampingY = 13.0f;
@@ -2058,7 +2101,7 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     r32 errorY = targetY - currentY;
     r32 accelY = stiffnessY * errorY - dampingY * boat->yPosVel;
     boat->yPosVel += accelY * deltaTime;
-    boat->objInfo->modelTransform.location.y = boat->yPosVel * deltaTime;
+    boat->objInfo->modelTransform.location.y += boat->yPosVel * deltaTime;
 #endif
 
 #if 1
@@ -2078,6 +2121,9 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     r32 sinHalfAngle = (r32)sqrt(errLenSq);
     v4 angError = {};
 
+
+
+
     if (sinHalfAngle > 1e-6f)
     {
 	r32 angle = 2.0f * (r32)atan2(sinHalfAngle, qErr.w);
@@ -2092,7 +2138,9 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     r32 dampingAngle = 16.0f;
     v4 angAccel = (angError * stiffnessAngle);
     angAccel -= (boat->angularVelocity * dampingAngle);
+
     boat->angularVelocity += (angAccel * deltaTime);
+    
 
     v4 deltaRotVec = boat->angularVelocity * deltaTime;
     r32 deltaRotVecSq = VecLenSq(deltaRotVec).x;
@@ -2110,6 +2158,9 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
 	qDelta.w = cosf(halfAngle);
     }
 
+#endif
+    
+#if 1
     v4 outRotation = QuaternionNormalize(QuaternionMultiply(qDelta, boat->currRot));
     boat->currRot = outRotation;
 #else
@@ -2461,7 +2512,19 @@ extern "C" SAIL_UPDATE(SailUpdate)
 
 	    }
 
-	    boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->forward * velocity);
+	    r32 stiffness = 100.0f;
+	    r32 damping = 20.0f;
+	    v4 targetLocation = (boat->forward * boat->movementSpeed) * 10.0f * deltaTime;
+	    v4 projectedLocation = boat->objInfo->modelTransform.location + targetLocation;
+	    v4 displacement = projectedLocation - boat->objInfo->modelTransform.location;
+	    v4 springForce = displacement * stiffness;
+	    v4 dampingForce = boat->velocity * damping;
+	    v4 acceleration = springForce - dampingForce;
+	    boat->velocity += acceleration * deltaTime;
+	    boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->velocity * deltaTime);
+
+	    
+//	    boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->forward * velocity);
 
 
 	    

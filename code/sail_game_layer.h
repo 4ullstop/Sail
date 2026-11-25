@@ -16,7 +16,7 @@
 #endif
 
 #define MAXLINECOUNT 16
-#define BOATFROMWATER -2.4f
+#define BOATFROMWATER -1.4f
 
 enum e_weather_level : u8
 {
@@ -455,6 +455,10 @@ struct boat_entity
     v4 oceanGridLocation;
     location_update oceanGridUpdate;
     r32 normalizedSpeed;
+
+    r32 tiltAffect;
+
+    v4 velocity;
 };
 
 struct joystick_rotation
