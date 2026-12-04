@@ -2,7 +2,7 @@
 #include "D:/ExternalCustomAPIs/Types/direct_x_typedefs.h"
 #include "D:/ExternalCustomAPIs/Math/forty_math_fast.h"
 #include "D:/ExternalCustomAPIs/MemoryPools/code/memory_pool_dll_include.h"
-
+#include "object_asset.h"
 
 struct win32_arenas
 {

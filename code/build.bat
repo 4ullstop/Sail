@@ -3,7 +3,13 @@
 IF NOT EXIST ..\build mkdir ..\build
 pushd ..\build
 
-set commonCompilerFlags=-nologo -Gm- -GR- -EHa- -Oi -WX -W4 -wd4201 -wd4100 -wd4101 -wd4189 -wd4505 -wd4324 -DTEST_INTERNAL=1 -DTEST_SLOW=1 -DTEST_WIN32=1 -DUSE_FORTY_MATH_FAST=1 -DASSET_LOAD=0 -FC -Zi
+set /a assetLoad=1
+
+if %assetLoad% EQU 1 (
+   IF NOT EXIST ..\package mkdir ..\package
+)
+
+set commonCompilerFlags=-nologo -Gm- -GR- -EHa- -Oi -WX -W4 -wd4201 -wd4100 -wd4101 -wd4189 -wd4505 -wd4324 -DTEST_INTERNAL=1 -DTEST_SLOW=1 -DTEST_WIN32=1 -DUSE_FORTY_MATH_FAST=1 -DASSET_LOAD=%assetLoad% -FC -Zi
 
 set commonLinkerFlags=-incremental:no user32.lib gdi32.lib winmm.lib d3d11.lib dxgi.lib D3DCompiler.lib /LIBPATH:"D:\ExternalCustomAPIs\MemoryPools\dll" memory_pools.lib
 

@@ -23,6 +23,8 @@ global_variable r32 screenHeight = 720;
 #include <dxgi1_6.h>
 #include <xinput.h>
 
+
+
 internal r32
 RandomFloatInRange(r32 min, r32 max)
 {
@@ -75,7 +77,7 @@ global_variable i64 perfCountFrequency;
 
 
 global_variable r32 deltaTime;
-
+#include "object_asset.cpp"
 
 /*
   UI Line segments
@@ -1183,6 +1185,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    (win32_process_controller_inputs*)GetProcAddress(win32FrameworkLibrary, "Win32ProcessControllerInputs");
 	win32Code.Win32LoadXInput =
 	    (win32_load_xinput*)GetProcAddress(win32FrameworkLibrary, "Win32LoadXInput");
+	win32Code.Win32ConvertOBJ =
+	    (win32_convert_obj*)GetProcAddress(win32FrameworkLibrary, "ConvertGameOBJToDXOBJ"); //ensure this works
     }
 
     HMODULE parseOBJLibrary = LoadLibrary("D:/ExternalCustomAPIs/OBJLoader/dll/obj_loader.dll");
@@ -1237,7 +1241,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
     //Take the initialzied data here and input it into our Object Assets (when need not all the time plz)
 #if ASSET_LOAD
-    WriteToObjectAssetFile();
+    WriteEntireObjectAssetFile();
+    //You need to fill in the function above, which means knowing when certain things are initialized, then we run and check for failures and such
 #endif    
     
 
