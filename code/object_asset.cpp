@@ -1,4 +1,4 @@
-#include "object_asset.h"
+ #include "object_asset.h"
 
 /*
   In our main program,
@@ -10,7 +10,7 @@
  */
 
 
-internal void
+internal size_t
 PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 {
     //pull from win32code
@@ -29,7 +29,8 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
     size_t materialIndexSize = sizeof(u32) * packetInfo.faceCount;
     size_t float4Size = sizeof(DirectX::XMFLOAT4);
     size_t materialSize = (float4Size + float4Size + float4Size + float4Size) * packetInfo.numOfMaterials;
-
+    size_t totalBytesWritten = 0;
+    
     packetInfo.packetDataSize = vertColPosSize + indexSize + sizeof(packetInfo) + materialIndexSize + materialSize;
     
     success = WriteFile(fileHandle,
@@ -37,6 +38,7 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 			sizeof(packetInfo),
 			&bytesWritten,
 			0);
+    totalBytesWritten += bytesWritten;
     
     Assert((success) && (bytesWritten > 0));    
 
@@ -48,7 +50,8 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 			    &bytesWritten,
 			    0);
 	Assert((success) && (bytesWritten > 0));
-
+	totalBytesWritten += bytesWritten;
+	
 	success = WriteFile(fileHandle,
 			    &conversion.objVerts[i].color,
 			    sizeof(conversion.objVerts[i].color),
@@ -56,13 +59,15 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 			    0);
 
 	Assert((success) && (bytesWritten > 0));
+	totalBytesWritten += bytesWritten;	
 
 	success = WriteFile(fileHandle,
 			    &conversion.objVerts[i].texCoord,
 			    sizeof(conversion.objVerts[i].texCoord),
 			    &bytesWritten,
 			    0);
-	Assert((success) && (bytesWritten > 0));	
+	Assert((success) && (bytesWritten > 0));
+	totalBytesWritten += bytesWritten;	
     }
 
 
@@ -76,6 +81,7 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 			    &bytesWritten,
 			    0);
 	Assert((success) && (bytesWritten > 0));
+	totalBytesWritten += bytesWritten;	
     }
 
     if (conversion.hasMaterials)
@@ -88,7 +94,8 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 				sizeof(matIndex),
 				&bytesWritten,
 				0);
-	    Assert((success) && (bytesWritten > 0));	    
+	    Assert((success) && (bytesWritten > 0));
+	    totalBytesWritten += bytesWritten;
 	}
 
 	for (i32 i = 0; i < packetInfo.numOfMaterials; i++)
@@ -100,6 +107,7 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 				&bytesWritten,
 				0);
 	    Assert((success) && (bytesWritten > 0));
+	    totalBytesWritten += bytesWritten;	    
 	    
 	    success = WriteFile(fileHandle,
 				&conversion.materialProperties[i].specular,
@@ -107,6 +115,7 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 				&bytesWritten,
 				0);
 	    Assert((success) && (bytesWritten > 0));
+	    totalBytesWritten += bytesWritten;	    
 	    
 	    success = WriteFile(fileHandle,
 				&conversion.materialProperties[i].ambient,
@@ -114,17 +123,20 @@ PackOBJData(obj* currObj, HANDLE fileHandle, memory_arena* tempArena)
 				&bytesWritten,
 				0);
 	    Assert((success) && (bytesWritten > 0));
+	    totalBytesWritten += bytesWritten;	    
 	    
 	    success = WriteFile(fileHandle,
 				&conversion.materialProperties[i].emmisive,
 				sizeof(conversion.materialProperties[i].emmisive),
 				&bytesWritten,
 				0);
-	    Assert((success) && (bytesWritten > 0));	    	    
+	    Assert((success) && (bytesWritten > 0));
+	    totalBytesWritten += bytesWritten;	    
 
 	}
 	
     }
+    return(totalBytesWritten);
 }
 
 //write to data portion of packet, then write all the info
@@ -153,13 +165,21 @@ WriteEntireObjectAssetFile(game_loaded_objs* gameObjs, memory_arena* tempArena)
     {
 	object_asset_header fileHeader = {};
 	fileHeader.numOfPackets = gameObjs->objFileNum;
+
+	BOOL success = 0;
+	DWORD bytesWritten = 0;
+	success = WriteFile(fileHandle, &fileHeader, sizeof(fileHeader), &bytesWritten, 0);
+	Assert((success) && (bytesWritten > 0));    
+	
 	obj* objsToPack = gameObjs->staticLoadedObjs;
 	for (i32 i = 0; i < fileHeader.numOfPackets; i++)
 	{
 	    Assert(objsToPack);
-	    PackOBJData(objsToPack, fileHandle, tempArena);
+	    size_t written = PackOBJData(objsToPack, fileHandle, tempArena);
 	    objsToPack++;
 	}
+
+	CloseHandle(fileHandle);
     }
 }
 
@@ -170,19 +190,25 @@ ReadPacket(void* fileView)
     u8* fileBase = (u8*)fileView;
     draw_buffers result = {};
     packet_info* currentInfo = (packet_info*)fileView;
+    
     i32 indexCount = currentInfo->indexCount;
     i32 vertPosColCount = currentInfo->vertPosColorCount;
     i32 materialIndexCount = currentInfo->faceCount;
     i32 materialCount = currentInfo->numOfMaterials;
-    size_t currentPacketSize = currentInfo->packetDataSize;
 
-    void* fileIndex = fileBase + sizeof(packet_info);
-    fileBase = (u8*)fileIndex;
-    
+    result.indexCount = indexCount;
+    result.faceCount = materialIndexCount;
+    result.hasMaterials = (materialIndexCount > 0) ? 1 : 0;
     size_t vertPosColSize = vertPosColCount * sizeof(vertex_position_color);
     size_t indexSize = indexCount * sizeof(u16);
     size_t materialIndexSize = materialIndexCount * sizeof(u32);
-    size_t materialSize = materialCount * sizeof(material_properties);
+    size_t materialSize = materialCount * sizeof(material_properties);    
+
+    size_t currentPacketSize = vertPosColSize + indexSize + materialIndexSize + materialSize + sizeof(packet_info);
+
+
+    void* fileIndex = fileBase + sizeof(packet_info);
+    fileBase = (u8*)fileIndex;
 
     HRESULT hr = {};
     
@@ -200,6 +226,7 @@ ReadPacket(void* fileView)
     hr = d3dDevice->CreateBuffer(&vertexDesc,
 				 &vertexData,
 				 &result.vertexBuffer);
+    Assert(!hr);
 
     fileIndex = fileBase + vertPosColSize;
     fileBase = (u8*)fileIndex;
@@ -218,7 +245,7 @@ ReadPacket(void* fileView)
     hr = d3dDevice->CreateBuffer(&indexDesc,
 				 &indexData,
 				 &result.indexBuffer);
-
+    Assert(!hr);
     if (currentInfo->numOfMaterials > 0)
     {
 	fileIndex = fileBase + indexSize;
@@ -240,11 +267,14 @@ ReadPacket(void* fileView)
 
 
 	hr = d3dDevice->CreateBuffer(&matDesc, &initData, &result.materialBuffer);
+	Assert(!hr);	
 	hr = d3dDevice->CreateShaderResourceView(result.materialBuffer, nullptr, &result.materialResourceView);
+	Assert(!hr);	
 
 	D3D11_BUFFER_DESC matAtDesc = {};
 	matAtDesc.Usage = D3D11_USAGE_DEFAULT;
 	matAtDesc.ByteWidth = (UINT)materialSize;
+	matAtDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 	matAtDesc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
 	matAtDesc.StructureByteStride = sizeof(material_properties);
 
@@ -258,16 +288,18 @@ ReadPacket(void* fileView)
 	srvDesc.Buffer.NumElements = materialCount;
 
 	hr = d3dDevice->CreateBuffer(&matAtDesc, &matInitData, &result.materialPropertiesBuffer);
+	Assert(!hr);	
 	hr = d3dDevice->CreateShaderResourceView(result.materialPropertiesBuffer,
 						 &srvDesc,
 						 &result.materialPropertiesView);
+	Assert(!hr);	
     }
     result.bufferInc = currentPacketSize;
     return(result);
 }
 
 internal void
-ReadFromObjectAssetFile(char* filename, size_t fileSize, win32_spawnable_objs* win32Objs, memory_arena* objArena)
+ReadFromObjectAssetFile(char* filename, win32_spawnable_objs* win32Objs)
 {
 
     HANDLE filehandle = CreateFile(filename,
@@ -277,20 +309,23 @@ ReadFromObjectAssetFile(char* filename, size_t fileSize, win32_spawnable_objs* w
 				   OPEN_EXISTING,
 				   0,
 				   0);
-
+    DWORD fileSize = 0;
+    fileSize = GetFileSize(filehandle, NULL);
 
     HANDLE mappedHandle = CreateFileMapping(filehandle,
 					    NULL,
 					    PAGE_READONLY,
 					    0,
-					    (DWORD)fileSize,
+					    fileSize,
 					    0);
     
     if (filehandle != INVALID_HANDLE_VALUE)
     {
-	LPVOID fileView = MapViewOfFile(filehandle,
+	DWORD lastError;
+	LPVOID fileView = MapViewOfFile(mappedHandle,
 					FILE_MAP_READ,
 					0, 0, fileSize);
+	lastError = GetLastError();
 	
 	object_asset_header* header = (object_asset_header*)fileView;
 	i32 packetNum = header->numOfPackets;
@@ -299,13 +334,15 @@ ReadFromObjectAssetFile(char* filename, size_t fileSize, win32_spawnable_objs* w
 	u8* fileBase = (u8*)fileView;
 	void* fileIndex = fileBase + sizeof(object_asset_header);
 	
-
+	fileBase = (u8*)fileIndex;
 
 	//currently this is using dynamic allocation, make this static when you know how many objects you'll
 	//have in your game!!
-	win32Objs->objDrawnBuffers =
-	    (draw_buffers*)memoryPoolCode.PushArraySized(objArena, sizeof(draw_buffers) * packetNum);
+
 	draw_buffers* win32DrawnBuffers = win32Objs->objDrawnBuffers;
+	Assert(win32DrawnBuffers);
+
+
 	for (i32 i = 0; i < packetNum; i++)
 	{
 	    Assert(win32DrawnBuffers);
@@ -313,8 +350,11 @@ ReadFromObjectAssetFile(char* filename, size_t fileSize, win32_spawnable_objs* w
 	    draw_buffers newBuffer = ReadPacket(fileIndex);
 	    *(win32DrawnBuffers) = newBuffer;
 	    win32DrawnBuffers++;
+
 	    fileIndex = fileBase + newBuffer.bufferInc;
 	    fileBase = (u8*)fileIndex;
+
+
 	}
     }
 }

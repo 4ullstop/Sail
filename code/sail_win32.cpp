@@ -1,5 +1,8 @@
 
 #define MAXLINECOUNT 16
+#define OBJECT_COUNT 17
+#define TEXTURE_COUNT 25
+#define SCREEN_SPACE_TEXTURE_COUNT 20
 #include "sail_win32.h"
 
 
@@ -1187,6 +1190,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    (win32_load_xinput*)GetProcAddress(win32FrameworkLibrary, "Win32LoadXInput");
 	win32Code.Win32ConvertOBJ =
 	    (win32_convert_obj*)GetProcAddress(win32FrameworkLibrary, "ConvertGameOBJToDXOBJ"); //ensure this works
+	win32Code.Win32CreateTextureBuffers =
+	    (win32_create_texture_buffers*)GetProcAddress(win32FrameworkLibrary, "Win32CreateTextureBuffers");
     }
 
     HMODULE parseOBJLibrary = LoadLibrary("D:/ExternalCustomAPIs/OBJLoader/dll/obj_loader.dll");
@@ -1241,8 +1246,14 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
     //Take the initialzied data here and input it into our Object Assets (when need not all the time plz)
 #if ASSET_LOAD
-    WriteEntireObjectAssetFile();
+#if LOAD_FROM_FILE
+
+#else    
+#if 0
+    WriteEntireObjectAssetFile(&sailInitData.gameObjs, platformInfo.frameworkArenas.perFrameArena);
+#endif    
     //You need to fill in the function above, which means knowing when certain things are initialized, then we run and check for failures and such
+#endif    
 #endif    
     
 
@@ -1297,7 +1308,25 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     wc.lpszClassName = "Sailing";
 
 
-    win32_spawnable_objs win32Buffers = {};
+    win32_spawnable_objs win32Buffers = {};        
+#if ASSET_LOAD
+#if LOAD_FROM_FILE
+//temporary to test until it works
+    
+    Assert(OBJECT_COUNT == sailInitData.gameObjs.objFileNum);
+    Assert(TEXTURE_COUNT == sailInitData.gameTextures.numOfTextures);
+//    Assert(SCREEN_SPACE_TEXTURE_COUNT == 5);
+    draw_buffers drawBuffers[OBJECT_COUNT];
+    win32Buffers.objDrawnBuffers = drawBuffers;
+    win32Buffers.numOf2DTextures = sailInitData.gameTextures.numOfScreenSpaceTextures;
+    ReadFromObjectAssetFile("../package/object.asset", &win32Buffers);
+    texture_buffers textureBuffers[TEXTURE_COUNT];
+    win32Buffers.textureBuffers = textureBuffers;
+    i32 screenSpaceLocations[SCREEN_SPACE_TEXTURE_COUNT];
+    win32Buffers.screenSpaceLocations = screenSpaceLocations;
+    win32Code.Win32CreateTextureBuffers(&sailInitData.gameTextures, d3dDevice, win32Buffers.screenSpaceLocations, win32Buffers.textureBuffers);
+#else
+
     win32Code.Win32CreateSpawnableBuffers(&sailInitData.gameObjs,
 					  &sailInitData.gameTextures,
 					  &win32Buffers,
@@ -1305,6 +1334,10 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 					  &programArenas->perFrameArena,
 					  &memoryPoolCode,
 					  d3dDevice);
+#endif    
+#endif    
+
+
 
 
     global_lighting sun = {};
@@ -1421,8 +1454,10 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    hr = d3dDevice->CreateSamplerState(&cubemapSampler, &oceanBuffers.cubemapSamplerState);
 
 	    //Get the texture desc from initialized texture
-	    D3D11_TEXTURE2D_DESC tex2DCubeMap;
+	    D3D11_TEXTURE2D_DESC tex2DCubeMap;	    
+
 	    win32Buffers.textureBuffers[tl_skybox - 1].textureData->GetDesc(&tex2DCubeMap);
+
 
 	    thread_context dummy;
 	    char* nxn = "../data/textures/skybox/nx.bmp";
@@ -1840,6 +1875,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 		gCamData.invView = gameCamera.viewInv;
 		
 		win32Code.Win32ConvertGameCameraToWin32(&dxCam, &gCamData);
+
+
 
 		Render(&sailInitData.gameObjs, &win32Buffers, &sailConstantBuffers, &gameShaders, &dxCam, &oceanBuffers, &oceanGrid, &sun, &gameState);
 

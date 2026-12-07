@@ -132,7 +132,9 @@
  (modify-face 'font-lock-note-face "Dark Green" nil nil t nil t nil nil)
 
 
-(global-unset-key (kbd "C-x C-o"))
+(global-unset-key kbd "C-x C-o")
+
+
 
 ;;TODO
 
