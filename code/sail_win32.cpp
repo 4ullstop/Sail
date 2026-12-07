@@ -1249,9 +1249,9 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 #if LOAD_FROM_FILE
 
 #else    
-#if 0
+
     WriteEntireObjectAssetFile(&sailInitData.gameObjs, platformInfo.frameworkArenas.perFrameArena);
-#endif    
+
     //You need to fill in the function above, which means knowing when certain things are initialized, then we run and check for failures and such
 #endif    
 #endif    
@@ -1311,7 +1311,6 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     win32_spawnable_objs win32Buffers = {};        
 #if ASSET_LOAD
 #if LOAD_FROM_FILE
-//temporary to test until it works
     
     Assert(OBJECT_COUNT == sailInitData.gameObjs.objFileNum);
     Assert(TEXTURE_COUNT == sailInitData.gameTextures.numOfTextures);
@@ -1319,12 +1318,19 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     draw_buffers drawBuffers[OBJECT_COUNT];
     win32Buffers.objDrawnBuffers = drawBuffers;
     win32Buffers.numOf2DTextures = sailInitData.gameTextures.numOfScreenSpaceTextures;
-    ReadFromObjectAssetFile("../package/object.asset", &win32Buffers);
+
+#if PACKAGE
+    char* assetFileLocation = "../object.asset";
+#else
+    char* assetFileLocation = "../package/object.asset";
+#endif    
+    ReadFromObjectAssetFile(assetFileLocation, &win32Buffers);
     texture_buffers textureBuffers[TEXTURE_COUNT];
     win32Buffers.textureBuffers = textureBuffers;
     i32 screenSpaceLocations[SCREEN_SPACE_TEXTURE_COUNT];
     win32Buffers.screenSpaceLocations = screenSpaceLocations;
     win32Code.Win32CreateTextureBuffers(&sailInitData.gameTextures, d3dDevice, win32Buffers.screenSpaceLocations, win32Buffers.textureBuffers);
+#endif        
 #else
 
     win32Code.Win32CreateSpawnableBuffers(&sailInitData.gameObjs,
@@ -1334,7 +1340,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 					  &programArenas->perFrameArena,
 					  &memoryPoolCode,
 					  d3dDevice);
-#endif    
+
 #endif    
 
 

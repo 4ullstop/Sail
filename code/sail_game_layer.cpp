@@ -1169,7 +1169,7 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
 			      e_arena_type::permanent);
 
 
-
+#if !PACKAGE
     char* icoPath = "../data/obj/debug_ico.obj";
     char* boatPath = "../data/obj/boat_V3.obj";
     char* mastPath = "../data/obj/boat_V2_mast.obj";
@@ -1194,7 +1194,17 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->gameObjs = gameFrameworkCode->GameLoadOBJFiles(platformInfo->parseObjCode,
 							     &platformInfo->frameworkArenas,
 							     pgMem, memoryPoolCode, paths, 17);
-
+#else
+    initData->gameObjs.spawnedObjMemory =
+	(listed_memory*)memoryPoolCode->PushStruct(platformInfo->frameworkArenas.spawnedObjectArena,
+						   sizeof(listed_memory));
+    initData->gameObjs.spawnedObjMemory->numOfItems = 0;
+    memoryPoolCode->InitListedMemory(initData->gameObjs.spawnedObjMemory,
+				     platformInfo->frameworkArenas.spawnedObjectArena, sizeof(spawned_obj_info));
+    initData->gameObjs.objFileNum = 17;
+    
+    
+#endif
     initData->isFreeCam = false;
 
     texture_load_info testPathLoadInfo = {"../data/textures/cat_tester.bmp", false};
