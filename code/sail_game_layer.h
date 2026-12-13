@@ -17,6 +17,8 @@
 
 #define MAXLINECOUNT 16
 #define BOATFROMWATER -1.4f
+#define HEALTHBARCOUNT 3
+#define HEALTHBARCOUNT2 HEALTHBARCOUNT * 2
 
 enum e_weather_level : u8
 {
@@ -122,6 +124,7 @@ struct hud
     ui_cursor cursor;
 
     ui_lines lines[MAXLINECOUNT];
+    ui_lines healthBarLines[HEALTHBARCOUNT];
     i32 numOfDrawnLines;
     i32 prevNumOfDrawnLines;
     i32 currentLine;
@@ -151,6 +154,12 @@ struct world_clock
     r32 elapsedTimeMinutes;
 };
 
+struct fp_player
+{
+    health playerHealth;
+    health playerFood;
+};
+
 struct game_state
 {
     tutorial_data tutorialData;
@@ -162,8 +171,10 @@ struct game_state
     static_cam_location currentCamLocation;
     play_mode playMode;
     world_clock worldClock;
+    fp_player* player;
 
     game_ocean* gameOcean;
+    health* allHealthBars[HEALTHBARCOUNT];//make sure you assign these
 };
 
 enum sail_orientation
@@ -459,6 +470,8 @@ struct boat_entity
     r32 tiltAffect;
 
     v4 velocity;
+
+    health healthComponent;    
 };
 
 struct joystick_rotation
@@ -484,6 +497,9 @@ struct sail_initialize_data
     spawned_obj_info* skybox;
     spawned_obj_info* theSun;
     game_ocean gameOcean;
+
+    fp_player player;
+    health* allHealthBars[HEALTHBARCOUNT];
 };
 
 struct platform_info
@@ -495,7 +511,6 @@ struct platform_info
     
 };
 
-    
 struct inherited_location_info
 {
     v4 inheritedRotation;

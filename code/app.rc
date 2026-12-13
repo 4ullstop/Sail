@@ -1,0 +1,2 @@
+#include "resource.h"
+IDI_APPICON ICON "../data/textures/app.ico"

@@ -3,7 +3,7 @@
 #include "D:/ExternalCustomAPIs/Math/forty_math_fast.h"
 #include "D:/ExternalCustomAPIs/MemoryPools/code/memory_pool_dll_include.h"
 #include "object_asset.h"
-
+#include "sail_game_layer.h"
 struct win32_arenas
 {
     memory_arena InitArena;
@@ -161,6 +161,8 @@ struct sail_constant_buffers
     ID3D11Buffer* sunBuffer;
 
     ID3D11Buffer* lineSegmentBuffers[MAXLINECOUNT];
+
+    ID3D11Buffer* healthBarBuffers[HEALTHBARCOUNT2];
 };
 
 struct alignas(16) line_segment_constant_buffer

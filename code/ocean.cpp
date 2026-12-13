@@ -17,7 +17,7 @@ CreateOceanGridWaveValues(game_ocean* ocean)
 
 	r32 randSpeed = RandomFloatInRange(0.5f, 1.5f);
 	ocean->phases[i] = (randSpeed * (2 / waveLen));
-	r32 randDirection = RandomFloatInRange(0.0f, 1.0f);
+	r32 randDirection = (r32)DEG2RAD(RandomFloatInRange(0.0f, 360.0f));
 	ocean->directions[i] = randDirection;
     }
 }

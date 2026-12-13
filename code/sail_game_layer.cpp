@@ -1790,7 +1790,16 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->skybox->unlit = true;
 
 
-    
+    v2 boatHealthBarLoc = {100.0f, 50.0f};
+    v2 playerHealthBarLoc = {100.0f, 70.0f};
+    v2 playerFoodBarLoc = {100.0f, 90.0f};
+    initData->boat.healthComponent = InitHealthComponent(0.0f, 100.0f, boatHealthBarLoc);
+    initData->player = {};
+    initData->player.playerHealth = InitHealthComponent(0.0f, 100.0f, playerHealthBarLoc);
+    initData->player.playerFood = InitHealthComponent(0.0f, 100.0f, playerFoodBarLoc);
+    initData->allHealthBars[0] = &initData->boat.healthComponent;
+    initData->allHealthBars[1] = &initData->player.playerHealth;
+    initData->allHealthBars[2] = &initData->player.playerFood;
     return(cameraResult);
 }
 
@@ -2509,7 +2518,15 @@ extern "C" SAIL_UPDATE(SailUpdate)
 	    
 	    wind_sock* windSock = &boat->windSock;
 
-	    DebugInputs(controller, padController, boat, gameState);
+//	    DebugInputs(controller, padController, boat, gameState);
+
+	    if (controller->two.started)
+	    {
+		controller->two.started = false;
+		boat->healthComponent.appliedDamage += 10.0f;
+	    }
+	    BoatHealth(boat);
+	    
 	    v4 newLocation = {};
 	    if (boat->movementDirection == bmd_forward)
 	    {

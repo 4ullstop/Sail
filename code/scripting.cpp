@@ -113,3 +113,29 @@ ScriptTutorial(tutorial_data* data, game_state* gameState, boat_entity* boat)
     } break;
     }
 }
+
+internal health
+UpdateHealthComponent(health healthComp)
+{
+    health result = {};
+    result.maxHealth = healthComp.maxHealth;
+    result.minHealth = healthComp.minHealth;
+    r32 c = healthComp.currentHealth - healthComp.appliedDamage;
+    result.currentHealth = c > 0 ? c : 0.0f;
+    result.healthPercentage = result.currentHealth / result.maxHealth;
+    result.healthBarLocation = healthComp.healthBarLocation;
+    return(result);
+}
+
+internal void
+BoatHealth(boat_entity* boat)
+{
+    //somewhere in the code, when we want to apply damage just use the health's appliedDamage value
+    if (boat->healthComponent.appliedDamage > 0.0f)
+    {
+	boat->healthComponent = UpdateHealthComponent(boat->healthComponent);
+	r32 newMaxSpeed = Lerp(boat->bottomSpeed, boat->topSpeed, boat->healthComponent.healthPercentage);
+	boat->topSpeed = newMaxSpeed;	
+    }
+    
+}

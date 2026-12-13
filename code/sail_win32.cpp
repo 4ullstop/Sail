@@ -1,16 +1,18 @@
 
 #define MAXLINECOUNT 16
+
 #define OBJECT_COUNT 17
 #define TEXTURE_COUNT 25
 #define SCREEN_SPACE_TEXTURE_COUNT 20
-#include "sail_win32.h"
 
+#include "sail_win32.h"
+#include "resource.h"
 
 global_variable r32 screenWidth = 1280;
 global_variable r32 screenHeight = 720;
 
 
-#include "sail_game_layer.h"
+
 #include <windows.h>
 #include <stdio.h>
 
@@ -26,7 +28,28 @@ global_variable r32 screenHeight = 720;
 #include <dxgi1_6.h>
 #include <xinput.h>
 
+internal void
+HRBox(HRESULT hr, char* message)
+{
+    if (hr != S_OK)
+    {
+	char buffer[256];
+	DWORD lastError = GetLastError();
+	sprintf_s(buffer, sizeof(buffer), "%s HR:%i\n", message, lastError);
+	MessageBox(NULL, buffer, NULL, MB_ABORTRETRYIGNORE);
+    }
+}
 
+internal void
+HRBox(HRESULT hr, char* message, DWORD lastError)
+{
+    if (hr != S_OK)
+    {
+	char buffer[256];
+	sprintf_s(buffer, sizeof(buffer), "%s HR:%i\n", message, lastError);
+	MessageBox(NULL, buffer, NULL, MB_ABORTRETRYIGNORE);
+    }
+}
 
 internal r32
 RandomFloatInRange(r32 min, r32 max)
@@ -106,13 +129,27 @@ NDCToPixel(v2 a)
 }
 
 internal void
-UpdateLineSegmentUI(hud* gameHUD, sail_constant_buffers* cbs)
+CreateNewSegmentBuffer(ID3D11Buffer* location, ui_lines* inLine, v4 color)
+{
+    line_segment_constant_buffer newLine = {};
+    newLine.a = FromV2ToXMFLOAT2(inLine->a);
+    newLine.b = FromV2ToXMFLOAT2(inLine->b);
+    DirectX::XMVECTOR rgbtV = DirectX::XMVectorSet(color.x, color.y, color.z, color.w);
+    DirectX::XMStoreFloat4(&newLine.colorThick, rgbtV);
+    context->UpdateSubresource(location, 0, nullptr, &newLine, 0, 0);
+    
+}
+
+internal void
+UpdateLineSegmentUI(sail_constant_buffers* cbs, game_state* gameState)
 {
     //call updatesubresource
     //but when call??? who was phone????
+    hud* gameHUD = gameState->gameHUD;
     if (gameHUD->numOfDrawnLines > gameHUD->prevNumOfDrawnLines)
     {
 	ui_lines* uiLine = &gameHUD->lines[gameHUD->prevNumOfDrawnLines];
+#if 0
 	line_segment_constant_buffer newLine = {};
 
 	newLine.a = FromV2ToXMFLOAT2(uiLine->a);
@@ -123,8 +160,55 @@ UpdateLineSegmentUI(hud* gameHUD, sail_constant_buffers* cbs)
 			       rgbtV);
 
 	context->UpdateSubresource(cbs->lineSegmentBuffers[gameHUD->prevNumOfDrawnLines], 0, nullptr, &newLine, 0, 0);
+#else
+	v4 yellow = {1.0f, 1.0f, 0.0f, 3.0f};
+	CreateNewSegmentBuffer(cbs->lineSegmentBuffers[gameHUD->prevNumOfDrawnLines], uiLine, yellow);
+#endif	
+	
 
 	gameHUD->prevNumOfDrawnLines = gameHUD->numOfDrawnLines;
+    }
+
+
+    //You have not tested this yet, also you need to init the health bars somewhere bc they aren't initialized in the
+    //gameState
+    for (i32 i = 0, k = 0; i < HEALTHBARCOUNT * 2; i++)
+    {
+	ID3D11Buffer* healthBarBuffer = cbs->healthBarBuffers[i];
+	v4 barColor = {};
+	r32 healthBarLen = 1.0f;
+	ui_lines tempLine = {};
+
+	health cHealth = *gameState->allHealthBars[k];	
+	if (i % 2 == 1)
+	{
+	    //using acutal health bars
+
+	    cHealth = *gameState->allHealthBars[k];
+	    barColor = {0.0f, 1.0f, 0.0f, 5.0f};
+
+	    
+	    v2 start = {(cHealth.healthBarLocation.x + cHealth.minHealth) * healthBarLen, cHealth.healthBarLocation.y};
+	    v2 end = {(cHealth.healthBarLocation.x + cHealth.currentHealth) * healthBarLen, cHealth.healthBarLocation.y};
+	    tempLine.a = start;
+	    tempLine.b = end;
+	    CreateNewSegmentBuffer(healthBarBuffer, &tempLine, barColor);
+	    k++;	    
+	}
+	else
+	{
+	    //making the background for the health bars
+	    barColor = {0.0f, 0.0f, 0.0f, 10.0f};
+
+	    v2 start = {(cHealth.healthBarLocation.x + cHealth.minHealth) * healthBarLen, cHealth.healthBarLocation.y};
+	    v2 end = {(cHealth.healthBarLocation.x + cHealth.maxHealth) * healthBarLen, cHealth.healthBarLocation.y};
+	    tempLine.a = start;
+	    tempLine.b = end;
+	    CreateNewSegmentBuffer(healthBarBuffer, &tempLine, barColor);	    
+	}
+	//compute health bar info for a and b	
+
+
     }
 }
 
@@ -143,6 +227,17 @@ CreateLineSegmentConstantBuffers(sail_constant_buffers* cbs)
 
 	hr = d3dDevice->CreateBuffer(&lineDesc, nullptr, &cbs->lineSegmentBuffers[i]);
 	
+    }
+
+    for (i32 i = 0; i < HEALTHBARCOUNT2; i++)
+    {
+	D3D11_BUFFER_DESC lineDesc = {};
+	lineDesc.Usage = D3D11_USAGE_DEFAULT;
+	lineDesc.ByteWidth = sizeof(line_segment_constant_buffer);
+	lineDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+	lineDesc.CPUAccessFlags = 0;
+
+	hr = d3dDevice->CreateBuffer(&lineDesc, nullptr, &cbs->healthBarBuffers[i]);
     }
 }
 
@@ -745,14 +840,18 @@ RenderText2D(texture_buffers* texture, ui_update* uiInfo, hud* gameHUD, shaders*
 }
 
 internal void
-RenderLineSegments(hud* gameHUD, sail_constant_buffers* cbs, shaders* shader)
+RenderLineSegments(sail_constant_buffers* cbs, shaders* shader, game_state* gameState)
 {
+    hud* gameHUD = gameState->gameHUD;
+    UINT stride = sizeof(ui_vertex);
+    UINT offset = 0;
+
+    //move this back to under if statement when health bars are done w/ testing
+    UpdateLineSegmentUI(cbs, gameState);    
     if (!gameHUD->mapVisible)
     {
-	UINT stride = sizeof(ui_vertex);
-	UINT offset = 0;
+	//Updating course line segements
 
-	UpdateLineSegmentUI(gameHUD, cbs);
 	for (i32 i = 0; i < gameHUD->numOfDrawnLines; i++)
 	{
 	    context->OMSetDepthStencilState(disableDepthState, 0);
@@ -769,6 +868,24 @@ RenderLineSegments(hud* gameHUD, sail_constant_buffers* cbs, shaders* shader)
 
 	    context->DrawIndexed(6, 0, 0);
 	}
+	//Updating health bars
+
+    }
+    for (i32 i = 0; i < HEALTHBARCOUNT * 2; i++)
+    {
+	context->OMSetDepthStencilState(disableDepthState, 0);
+	context->OMSetBlendState(alphaBlendState, NULL, 0xFFFFFFFF);
+	
+	context->VSSetShader(shader->uiVertexShader, nullptr, 0);
+	context->IASetInputLayout(shader->uiInputLayout);
+	context->PSSetShader(shader->linePixelShader, nullptr, 0);
+	context->PSSetConstantBuffers(0, 1, &cbs->healthBarBuffers[i]);
+	
+	//Set index buffer use uiIndexBuffer
+	context->IASetVertexBuffers(0, 1, &uiVertexBuffer, &stride, &offset);
+	context->IASetIndexBuffer(uiIndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+
+	context->DrawIndexed(6, 0, 0);	
     }
 }
 
@@ -834,7 +951,7 @@ Render2D(shaders* shader, win32_spawnable_objs* win32Objs, game_state* gameState
 	    }
 	}
     }
-    RenderLineSegments(gameState->gameHUD, cbs, shader);
+    RenderLineSegments(cbs, shader, gameState);
     
     context->OMSetDepthStencilState(nullptr, 0);
     context->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
@@ -1084,6 +1201,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
       Testing zone
      */
 //    CreateOceanGrid();
+
     
     v4 v = {2.234f, 51.4357893f, 34.12548932f, 2904.239834f};
     DirectX::XMVECTOR xmV = DirectX::XMVectorSet(2.234f, 51.4357893f, 34.12548932f, 2904.239834f);    
@@ -1104,10 +1222,12 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
     
 
-    
-    HMODULE gameFrameworkLibrary = LoadLibrary("D:/ExternalCustomAPIs/Game/dll/game_framework.dll");
-
-
+#if PACKAGE
+    char* gameLibraryPath = "../dll/game_framework.dll";
+#else    
+    char* gameLibraryPath = "D:/ExternalCustomAPIs/Game/dll/game_framework.dll";
+#endif
+    HMODULE gameFrameworkLibrary = LoadLibrary(gameLibraryPath);
     
     if (gameFrameworkLibrary)
     {
@@ -1118,8 +1238,17 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	gameFrameworkCode.GameLoadTextures = (game_load_textures*)GetProcAddress(gameFrameworkLibrary, "LoadGameTextures");
 	gameFrameworkCode.GameUpdateUITexture = (game_update_ui_texture*)GetProcAddress(gameFrameworkLibrary, "UpdateUITexture");
     }
-
-    HMODULE memoryPoolLibrary = LoadLibrary("D:/ExternalCustomAPIs/MemoryPools/dll/memory_pools.dll");
+    else
+    {
+	MessageBox(NULL, "Game Framework Library Failed", NULL, MB_ABORTRETRYIGNORE);
+    }
+#if PACKAGE
+    char* memoryLibraryPath = "../dll/memory_pools.dll";
+#else
+    char* memoryLibraryPath = "D:/ExternalCustomAPIs/MemoryPools/dll/memory_pools.dll";
+#endif    
+    
+    HMODULE memoryPoolLibrary = LoadLibrary(memoryLibraryPath);
 
 
     //for time being only using the ones I need, remember to initialize them if you decide you need things
@@ -1137,6 +1266,10 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	memoryPoolCode.RemoveListedItem = (memory_pool_remove_listed_item*)GetProcAddress(memoryPoolLibrary, "RemoveListedItem");
 	memoryPoolCode.AddToEndOfList = (memory_pool_add_to_end*)GetProcAddress(memoryPoolLibrary, "AddToEndOfList");
 	memoryPoolCode.RemoveSpecificNode = (memory_pool_remove_specific_node*)GetProcAddress(memoryPoolLibrary, "RemoveSpecificNode");
+    }
+    else
+    {
+	MessageBox(NULL, "Memory Framework Library Failed", NULL, MB_ABORTRETRYIGNORE);
     }
 
     program_memory memory = {};
@@ -1162,9 +1295,14 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     game_camera gCamera;
     dx_camera dxCam;
 
+#if PACKAGE
+    char* win32Path = "../dll/win32_framework.dll";
+#else
+    char* win32Path = "D:/ExternalCustomAPIs/Win32/dll/win32_framework.dll";
+#endif    
 
     //Win32 Framework Module
-    HMODULE win32FrameworkLibrary = LoadLibrary("D:/ExternalCustomAPIs/Win32/dll/win32_framework.dll");
+    HMODULE win32FrameworkLibrary = LoadLibrary(win32Path);
 
     if (win32FrameworkLibrary)
     {
@@ -1193,11 +1331,27 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	win32Code.Win32CreateTextureBuffers =
 	    (win32_create_texture_buffers*)GetProcAddress(win32FrameworkLibrary, "Win32CreateTextureBuffers");
     }
+    else
+    {
+	MessageBox(NULL, "Win32 Framework Library Failed", NULL, MB_ABORTRETRYIGNORE);
+    }
 
-    HMODULE parseOBJLibrary = LoadLibrary("D:/ExternalCustomAPIs/OBJLoader/dll/obj_loader.dll");
+#if PACKAGE
+    char* parsePath = "../dll/obj_loader.dll";
+#else
+    char* parsePath = "D:/ExternalCustomAPIs/OBJLoader/dll/obj_loader.dll";
+#endif    
+    
+    HMODULE parseOBJLibrary = LoadLibrary(parsePath);
+
+    
     if (parseOBJLibrary)
     {
 	parseObjCode.ParseOBJData = (parse_obj_data*)GetProcAddress(parseOBJLibrary, "ParseOBJData");
+    }
+    else
+    {
+	MessageBox(NULL, "Win32 Framework Library Failed", NULL, MB_ABORTRETRYIGNORE);
     }
 
 
@@ -1267,26 +1421,35 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	D3D_FEATURE_LEVEL_9_1,    
     };
 
-    UINT deviceFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT|D3D11_CREATE_DEVICE_DEBUG;
+    UINT deviceFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
+#if !PACKAGE
+    deviceFlags|= D3D11_CREATE_DEVICE_DEBUG;
+#endif
+
     D3D_FEATURE_LEVEL featureLevel;
 
     IDXGIAdapter* adapter = NULL;
     IDXGIFactory6* factory = 0;
 
-    HR(CreateDXGIFactory1(__uuidof(IDXGIFactory6), (void**)&factory));
+    HRESULT hr = {};
+    
+    hr = CreateDXGIFactory1(__uuidof(IDXGIFactory6), (void**)&factory);
+    if (hr != S_OK)
+    {
+	MessageBox(NULL, "Factory setup failed initialization", NULL, MB_ABORTRETRYIGNORE);	
+    }
 
     //adapter 1 is cpu, adapter 0 is gpu
-    
+
     factory->EnumAdapters(0, &adapter);
 
     DXGI_ADAPTER_DESC adDesc = {};
     adapter->GetDesc(&adDesc);
     
     IDXGIOutput* adapterOutput = {};
-    adapter->EnumOutputs(1, &adapterOutput);
+    hr = adapter->EnumOutputs(1, &adapterOutput);
 
-
-    HRESULT hr = {};
+    HRBox(hr, "Adapter failed xqcl");
     
     hr = D3D11CreateDevice(adapter,
 			   D3D_DRIVER_TYPE_UNKNOWN,
@@ -1298,6 +1461,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 			   &d3dDevice,
 			   &featureLevel,
 			   &context);
+    DWORD lastError = GetLastError();
+    HRBox(hr, "D3D11 Device Failed", lastError);
 
     WNDCLASS wc = {};
     wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS;
@@ -1306,6 +1471,8 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.lpszClassName = "Sailing";
+    wc.hIcon = LoadIconW(hInstance, MAKEINTRESOURCEW(IDI_APPICON));
+			     
 
 
     win32_spawnable_objs win32Buffers = {};        
@@ -1349,11 +1516,11 @@ int CALLBACK WinMain(HINSTANCE hInstance,
     global_lighting sun = {};
     v4 sunForward = GetForwardVector(-45.0f, 0.0f);
     sun.lightNormal = win32Code.Win32FromV4ToXMVECTOR(sunForward);
-//	DirectX::XMVectorSet(0.0f, -1.0f, 0.0f, 0.0f);
+
     sun.lightColor = DirectX::XMVectorSet(0.6f, 0.2f, 0.1f, 10.0f);
 
     
-//    ocean oceanGrid = CreateOceanGrid(platformInfo.frameworkArenas.setupArena);
+
     ocean oceanGrid = {};
     oceanGrid.gameOcean = &sailInitData.gameOcean;
     CreateOceanGrid(platformInfo.frameworkArenas.setupArena, &oceanGrid);
@@ -1379,13 +1546,14 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    hInstance,
 	    0);
 
+
 	if (window)
 	{
 	    //Get our refresh rate
 	    i32 monitorRefreshRate = 60;
 	    win32Code.Win32LoadXInput();
 
-#if 0	    
+#if 1
 	    HDC refreshDC = GetDC(window);
 	    i32 win32RefreshRate = GetDeviceCaps(refreshDC, VREFRESH);
 	    if (win32RefreshRate > 1)
@@ -1417,9 +1585,12 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 		0,
 		&swapChain);
 
-	    hr = swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backBuffer);
-	    hr = d3dDevice->CreateRenderTargetView(backBuffer, nullptr, &renderTargetView);
+	    HRBox(hr, "Swap chain init Failed");	    
 
+	    hr = swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (void**)&backBuffer);
+	    HRBox(hr, "Failed to get HR buffer");	    
+	    hr = d3dDevice->CreateRenderTargetView(backBuffer, nullptr, &renderTargetView);
+	    HRBox(hr, "Render Target Failed");	    
 
 	    backBuffer->GetDesc(&bbDesc);
 	    
@@ -1445,6 +1616,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 	    d3dDevice->CreateTexture2D(&ppDesc, nullptr, &postProcessTexture);
 	    hr = d3dDevice->CreateRenderTargetView(postProcessTexture, nullptr, &postProcessRTV);
+	    HRBox(hr, "Post Process texture failed");	    	    
 	    d3dDevice->CreateShaderResourceView(postProcessTexture, &ppSrvDesc, &postProcessSRV);	    
 //3d	    
 	    //Ocean texture sample buffers
@@ -1458,6 +1630,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    cubemapSampler.MaxLOD = D3D11_FLOAT32_MAX;
 
 	    hr = d3dDevice->CreateSamplerState(&cubemapSampler, &oceanBuffers.cubemapSamplerState);
+	    HRBox(hr, "Cubemap sampler failed");	    	    	    
 
 	    //Get the texture desc from initialized texture
 	    D3D11_TEXTURE2D_DESC tex2DCubeMap;	    
@@ -1518,6 +1691,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 
 	    hr = d3dDevice->CreateTexture2D(&skyboxCubemapDesc, skyboxData, &oceanBuffers.skyboxBuffer);
+	    HRBox(hr, "Skybox texture failed");	    	    	    	    
 	    
 
 	    D3D11_SHADER_RESOURCE_VIEW_DESC cubeMapSRV;
@@ -1529,6 +1703,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    hr = d3dDevice->CreateShaderResourceView(oceanBuffers.skyboxBuffer,
 						     &cubeMapSRV,
 						     &oceanBuffers.cubeMapSRV);
+	    HRBox(hr, "Ocean  buffer failed init");	    	    	    	    	    
 
 	    
 	    D3D11_DEPTH_STENCIL_DESC depthDesc3D = {};
@@ -1539,6 +1714,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 
 	    hr = d3dDevice->CreateDepthStencilState(&depthDesc3D, &default3DDepthState);
+	    HRBox(hr, "Depth 3D stencil failed init");	    
 	    
 	    D3D11_TEXTURE2D_DESC depthStencilDesc = {};
 	    depthStencilDesc.Width = (UINT)bbDesc.Width;
@@ -1553,6 +1729,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    hr = d3dDevice->CreateTexture2D(&depthStencilDesc,
 					    nullptr,
 					    &depthStencil);
+	    HRBox(hr, "Depth 2D stencil failed init"); 
 
 	    D3D11_DEPTH_STENCIL_VIEW_DESC dsvDesc = {};
 	    dsvDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -1561,12 +1738,14 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    hr = d3dDevice->CreateDepthStencilView(depthStencil,
 						   &dsvDesc,
 						   &depthStencilView);
+	    HRBox(hr, "Depth 2D stencil view failed init"); 	    
 
 	    D3D11_SHADER_RESOURCE_VIEW_DESC stencilSRVDesc = {};
 	    stencilSRVDesc.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS;
 	    stencilSRVDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 	    stencilSRVDesc.Texture2D.MipLevels = 1;
 	    hr = d3dDevice->CreateShaderResourceView(depthStencil, &stencilSRVDesc, &ppDepthSRV);
+	    HRBox(hr, "Depth PP 2D stencil view failed init"); 	    	    
 
 
 	    D3D11_SAMPLER_DESC ppSampDesc = {};
@@ -1589,6 +1768,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    depthDesc2D.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
 
 	    hr = d3dDevice->CreateDepthStencilState(&depthDesc2D, &disableDepthState);
+	    HRBox(hr, "Disable depth stencil init failed"); 	    	    	    
 
 	    D3D11_BLEND_DESC blendDesc = {};
 	    blendDesc.RenderTarget[0].BlendEnable = TRUE;
@@ -1602,6 +1782,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 
 	    hr = d3dDevice->CreateBlendState(&blendDesc, &alphaBlendState);
+	    HRBox(hr, "Blend state failed init"); 	    	    	    	    
 
 	    
 
@@ -1647,6 +1828,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    sail_constant_buffers sailConstantBuffers = {};
 	    
 	    hr = d3dDevice->CreateBuffer(&cbDesc, NULL, &sailConstantBuffers.dynamicVBuffer);
+	    HRBox(hr, "Dynamic vbuffer failed init"); 	    	    	    	    	    
 
 	    D3D11_BUFFER_DESC lightDesc = {};
 	    lightDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -1661,6 +1843,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    sunData.SysMemSlicePitch = 0;
 
 	    hr = d3dDevice->CreateBuffer(&lightDesc, &sunData, &sailConstantBuffers.sunBuffer);
+	    HRBox(hr, "There is no sun"); 	    	    	    	    	    	    
 	    
 	    D3D11_BUFFER_DESC pCbDesc = {};
 	    pCbDesc.Usage = D3D11_USAGE_DYNAMIC;
@@ -1669,6 +1852,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    pCbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 
 	    hr = d3dDevice->CreateBuffer(&pCbDesc, NULL, &sailConstantBuffers.dynamicPBuffer);
+	    HRBox(hr, "Material buffers failed"); 	    	    	    	    	    	    	    
 
 	    D3D11_BUFFER_DESC odDesc = {};
 	    odDesc.Usage = D3D11_USAGE_DYNAMIC;
@@ -1695,6 +1879,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
  
 	    hr = d3dDevice->CreateBuffer(&uiIndexDesc, &uiIndexData, &uiIndexBuffer);
+	    HRBox(hr, "UI index buffer failed");
 
 	    //Create dummy uiVertexBuffer
 	    CD3D11_BUFFER_DESC uiVertDesc(
@@ -1716,6 +1901,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    uiVertexData.SysMemSlicePitch = 0;
 
 	    hr = d3dDevice->CreateBuffer(&uiVertDesc, &uiVertexData, &uiVertexBuffer);
+	    HRBox(hr, "UI vertex buffer failed");
 	    
 	    
 
@@ -1742,6 +1928,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    fogData.SysMemSlicePitch = 0;
 
 	    hr = d3dDevice->CreateBuffer(&fogDesc, &fogData, &sailConstantBuffers.fogBuffer);
+	    HRBox(hr, "Fog failed");	    
 	    
 	    D3D11_BUFFER_DESC transformsDesc = {};
 	    transformsDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -1761,6 +1948,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    transformsData.SysMemSlicePitch = 0;
 
 	    hr = d3dDevice->CreateBuffer(&transformsDesc, &transformsData, &sailConstantBuffers.fogTransformsBuffer);
+	    HRBox(hr, "Fog transform failed");
 	    
 	    D3D11_SAMPLER_DESC samplerDesc = {};
 	    samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1774,6 +1962,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 	    
 	    hr = d3dDevice->CreateSamplerState(&samplerDesc, &textureSamplerState);
+	    HRBox(hr, "Sampler state for textures failed");	    
 
 	    D3D11_SAMPLER_DESC uiSamplerDesc = {};
 	    uiSamplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1782,6 +1971,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    uiSamplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
 
 	    hr = d3dDevice->CreateSamplerState(&uiSamplerDesc, &uiTextureSamplerState);
+	    HRBox(hr, "Sampler state for UI failed");	    	    
 
 
 	    
@@ -1794,7 +1984,12 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    game_state gameState = {};
 	    gameState.gameHUD = &gameHUD;
 	    gameState.gameOcean = &sailInitData.gameOcean;
+	    for (i32 i = 0; i < HEALTHBARCOUNT; i++)
+	    {
+		gameState.allHealthBars[i] = sailInitData.allHealthBars[i];
+	    }
 
+	    
 	    boat_entity* boat = &sailInitData.boat;
 	    boat->oceanGridLocation = {0.0f, BOATFROMWATER, 0.0f, 0.0f};
 	    
@@ -1846,22 +2041,14 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 		sail_type* main = &boat->sailInfo.mainSail;
 		
-#if 1
+
 		v4 oceanNewLoc = {boat->objInfo->modelTransform.location.x, BOATFROMWATER, boat->objInfo->modelTransform.location.z, 1.0f};
 		v4 oceanScale = {1.0f, 1.0f, 1.0f, 1.0f};
 		v4 oceanRotation = QuaternionIdentity();
 		oceanGrid.gameOcean->oceanModelMat = CreateModelMatrix(oceanScale,
 							oceanRotation,
 							oceanNewLoc);
-#else
-		v4 oceanNewLoc = boat->oceanGridLocation;
-		v4 oceanScale = {1.0f, 1.0f, 1.0f, 1.0f};
-		v4 oceanRotation = QuaternionIdentity();
-		oceanGrid.oceanModelMat = CreateModelMatrix(oceanScale,
-							    oceanRotation,
-							    oceanNewLoc);
-		    
-#endif
+
 #if 0		
 		char normalBoat[256];
 		sprintf_s(normalBoat, sizeof(normalBoat), "BoatRot TargetYaw: %f\n",
