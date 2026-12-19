@@ -17,8 +17,14 @@
 
 #define MAXLINECOUNT 16
 #define BOATFROMWATER -1.4f
-#define HEALTHBARCOUNT 3
+#define HEALTHBARCOUNT 6
 #define HEALTHBARCOUNT2 HEALTHBARCOUNT * 2
+
+struct uv_offset_result
+{
+    v2 lowUV;
+    v2 highUV;
+};
 
 enum e_weather_level : u8
 {
@@ -28,8 +34,16 @@ enum e_weather_level : u8
     ewl_4 = 8,
 };
 
-enum static_cam_location
+enum icon_type
 {
+    eit_health,
+    eit_boat_health,
+    eit_boat,
+    eit_food,
+};
+
+enum static_cam_location
+{ 
     scl_center,
     scl_left,
     scl_right
@@ -42,9 +56,12 @@ struct ui_element
     bool32 beenShown;
     bool32 tutorial;
     v2 ndcPos;
+    bool32 usesAtlas;
 };
 
-struct text_atlas_info
+#define MAX_ATLAS_ELEMENTS 64
+
+struct atlas_info
 {
     i32 refWidth;
     i32 refHeight;
@@ -60,6 +77,10 @@ struct text_atlas_info
 
     v2I asciiCharRange;
     v2I asciiNumRange;
+
+    ui_update elementInfo[MAX_ATLAS_ELEMENTS];
+    i32 numOfAtlasElements;
+    i32 elementIndex;
 };
 
 struct ui_cursor
@@ -75,11 +96,34 @@ struct ui_lines
     v2 worldPos;
 };
 
+enum ui_mode
+{
+    eum_map,
+    eum_health,
+    eum_off,
+};
 
+enum icon_mapping
+{
+    eim_health,
+    eim_boatHealth,
+    eim_food,
+    eim_boat,
+};
+
+
+#define UIMODECOUNT 2
+#define NUMOFMAPPAWNS 7
+#define ICONELEMENTCOUNT 3
+#define ATLASCOUNT 1
 
 struct hud
 {
-    text_atlas_info textAtlas;
+    atlas_info textAtlas;
+    atlas_info iconAtlas;
+    ui_element iconAtlasElement;
+    
+    
     union
     {
 	ui_element uiElements[18];
@@ -112,15 +156,20 @@ struct hud
 	    ui_element windTime_02;	
 	    ui_element windTime_03;
 	    
-	    
+	    ui_element boatHealth;
+
+	    ui_element playerHealthIcon;
+	    ui_element boatHealthIcon;
+	    ui_element playerFoodIcon;
+
 	    ui_element terminator;
 	};
     };
 
     //pawns includes the map itself
     i32 numOfMapPawns;
-    ui_element* mapPawns[7];
-    bool32 mapVisible;
+    ui_element* mapPawns[NUMOFMAPPAWNS];
+    bool32 menuVisible;
     ui_cursor cursor;
 
     ui_lines lines[MAXLINECOUNT];
@@ -129,6 +178,12 @@ struct hud
     i32 prevNumOfDrawnLines;
     i32 currentLine;
     bool32 linesInitialized;
+
+    ui_mode mode;
+    i16 uiModeIndex;
+
+    atlas_info* allAtlases[ATLASCOUNT];
+    i32 atlasIndex;
 };
 
 
@@ -471,7 +526,13 @@ struct boat_entity
 
     v4 velocity;
 
-    health healthComponent;    
+    health healthComponent;
+    
+    health sailHealth;
+    health sheetHealth;
+    health hullHealth;
+
+    r32 timeSpentWinching;
 };
 
 struct joystick_rotation

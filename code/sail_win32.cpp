@@ -149,29 +149,17 @@ UpdateLineSegmentUI(sail_constant_buffers* cbs, game_state* gameState)
     if (gameHUD->numOfDrawnLines > gameHUD->prevNumOfDrawnLines)
     {
 	ui_lines* uiLine = &gameHUD->lines[gameHUD->prevNumOfDrawnLines];
-#if 0
-	line_segment_constant_buffer newLine = {};
 
-	newLine.a = FromV2ToXMFLOAT2(uiLine->a);
-	newLine.b = FromV2ToXMFLOAT2(uiLine->b);
-
-	DirectX::XMVECTOR rgbtV = DirectX::XMVectorSet(1.0f, 1.0f, 0.0f, 3.0f);
-	DirectX::XMStoreFloat4(&newLine.colorThick,
-			       rgbtV);
-
-	context->UpdateSubresource(cbs->lineSegmentBuffers[gameHUD->prevNumOfDrawnLines], 0, nullptr, &newLine, 0, 0);
-#else
 	v4 yellow = {1.0f, 1.0f, 0.0f, 3.0f};
 	CreateNewSegmentBuffer(cbs->lineSegmentBuffers[gameHUD->prevNumOfDrawnLines], uiLine, yellow);
-#endif	
+
 	
 
 	gameHUD->prevNumOfDrawnLines = gameHUD->numOfDrawnLines;
     }
 
 
-    //You have not tested this yet, also you need to init the health bars somewhere bc they aren't initialized in the
-    //gameState
+
     for (i32 i = 0, k = 0; i < HEALTHBARCOUNT * 2; i++)
     {
 	ID3D11Buffer* healthBarBuffer = cbs->healthBarBuffers[i];
@@ -185,7 +173,9 @@ UpdateLineSegmentUI(sail_constant_buffers* cbs, game_state* gameState)
 	    //using acutal health bars
 
 	    cHealth = *gameState->allHealthBars[k];
-	    barColor = {0.0f, 1.0f, 0.0f, 5.0f};
+	    r32 r = 1.0f - cHealth.healthPercentage;
+	    r32 g = cHealth.healthPercentage;
+	    barColor = {r, g, 0.0f, 5.0f};
 
 	    
 	    v2 start = {(cHealth.healthBarLocation.x + cHealth.minHealth) * healthBarLen, cHealth.healthBarLocation.y};
@@ -703,15 +693,8 @@ GetDrawBuffersFromSpawnable(win32_spawnable_objs* win32Objs, spawned_obj_info* i
     return(result);
 }
 
-struct uv_offset_result
-{
-    v2 lowUV;
-    v2 highUV;
-};
-
-
 internal uv_offset_result
-UVOffsetForCharacter(char character, text_atlas_info* textAtlas)
+UVOffsetForCharacter(char character, atlas_info* textAtlas)
 {
     uv_offset_result result = {};
 
@@ -848,7 +831,7 @@ RenderLineSegments(sail_constant_buffers* cbs, shaders* shader, game_state* game
 
     //move this back to under if statement when health bars are done w/ testing
     UpdateLineSegmentUI(cbs, gameState);    
-    if (!gameHUD->mapVisible)
+    if (!gameHUD->menuVisible)
     {
 	//Updating course line segements
 
@@ -871,21 +854,71 @@ RenderLineSegments(sail_constant_buffers* cbs, shaders* shader, game_state* game
 	//Updating health bars
 
     }
-    for (i32 i = 0; i < HEALTHBARCOUNT * 2; i++)
-    {
-	context->OMSetDepthStencilState(disableDepthState, 0);
-	context->OMSetBlendState(alphaBlendState, NULL, 0xFFFFFFFF);
-	
-	context->VSSetShader(shader->uiVertexShader, nullptr, 0);
-	context->IASetInputLayout(shader->uiInputLayout);
-	context->PSSetShader(shader->linePixelShader, nullptr, 0);
-	context->PSSetConstantBuffers(0, 1, &cbs->healthBarBuffers[i]);
-	
-	//Set index buffer use uiIndexBuffer
-	context->IASetVertexBuffers(0, 1, &uiVertexBuffer, &stride, &offset);
-	context->IASetIndexBuffer(uiIndexBuffer, DXGI_FORMAT_R16_UINT, 0);
 
-	context->DrawIndexed(6, 0, 0);	
+    for (i32 i = 0, k = 0; i < HEALTHBARCOUNT * 2; i++)
+    {
+
+	if (gameState->allHealthBars[k]->hideHealthBar == false)
+	{
+	    context->OMSetDepthStencilState(disableDepthState, 0);
+	    context->OMSetBlendState(alphaBlendState, NULL, 0xFFFFFFFF);
+	
+	    context->VSSetShader(shader->uiVertexShader, nullptr, 0);
+	    context->IASetInputLayout(shader->uiInputLayout);
+	    context->PSSetShader(shader->linePixelShader, nullptr, 0);
+	    context->PSSetConstantBuffers(0, 1, &cbs->healthBarBuffers[i]);
+	
+	    //Set index buffer use uiIndexBuffer
+	    context->IASetVertexBuffers(0, 1, &uiVertexBuffer, &stride, &offset);
+	    context->IASetIndexBuffer(uiIndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+
+	    context->DrawIndexed(6, 0, 0);
+	}
+	k = i % 2 == 1 ? k + 1 : k;	
+    }
+}
+
+internal void
+Render2DAtlas(game_state* gameState, win32_spawnable_objs* win32Objs, shaders* shader)
+{
+    hud* gameHUD = gameState->gameHUD;
+    texture_buffers* texture = &win32Objs->textureBuffers[tl_icon_atlas_ui - 1];
+    for (i32 i = 0; i < ATLASCOUNT; i++)
+    {
+	//get the atlas
+	atlas_info* currentAtlas = gameHUD->allAtlases[i];
+	for (i32 f = 0; f < currentAtlas->numOfAtlasElements; f++)
+	{
+	    ui_update* currentElement = &currentAtlas->elementInfo[f];
+	    
+	    context->OMSetDepthStencilState(disableDepthState, 0);
+	    context->OMSetBlendState(alphaBlendState, NULL, 0xFFFFFFFF);
+
+	    context->VSSetShader(shader->uiVertexShader, nullptr, 0);
+	    context->IASetInputLayout(shader->uiInputLayout);	
+	    context->PSSetShader(shader->uiPixelShader, nullptr, 0);
+	    context->PSSetShaderResources(0, 1, &texture->textureResourceView);
+	    context->PSSetSamplers(0, 1, &uiTextureSamplerState);
+
+	    context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+
+	    for (i32 j = 0; j < 4; j++)
+	    {
+		for (i32 k = 0; k < 4; k++)
+		{
+		    texture->uiVertexBufferData[j].position[k] = currentElement->ndcInfo[j].position[k];
+		    texture->uiVertexBufferData[j].uv[k] = currentElement->ndcInfo[j].uv[k];
+		}
+	    }
+	    context->UpdateSubresource(texture->uiVertexBuffer, 0, nullptr, texture->uiVertexBufferData, 0, 0);
+
+	    UINT stride = sizeof(ui_vertex);
+	    UINT offset = 0;
+	    
+	    context->IASetVertexBuffers(0, 1, &texture->uiVertexBuffer, &stride, &offset);
+	    context->IASetIndexBuffer(uiIndexBuffer, DXGI_FORMAT_R16_UINT, 0);
+	    context->DrawIndexed(6, 0, 0);
+	}
     }
 }
 
@@ -951,6 +984,8 @@ Render2D(shaders* shader, win32_spawnable_objs* win32Objs, game_state* gameState
 	    }
 	}
     }
+    Render2DAtlas(gameState, win32Objs, shader);
+    
     RenderLineSegments(cbs, shader, gameState);
     
     context->OMSetDepthStencilState(nullptr, 0);
@@ -1237,6 +1272,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	gameFrameworkCode.GameSpawnNewOBJ = (game_spawn_new_obj*)GetProcAddress(gameFrameworkLibrary, "SpawnNewOBJ");
 	gameFrameworkCode.GameLoadTextures = (game_load_textures*)GetProcAddress(gameFrameworkLibrary, "LoadGameTextures");
 	gameFrameworkCode.GameUpdateUITexture = (game_update_ui_texture*)GetProcAddress(gameFrameworkLibrary, "UpdateUITexture");
+	gameFrameworkCode.GameUIToNDC = (game_ui_to_ndc*)GetProcAddress(gameFrameworkLibrary, "UIToNDC");
     }
     else
     {
@@ -2049,9 +2085,9 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 							oceanRotation,
 							oceanNewLoc);
 
-#if 0		
+#if 1
 		char normalBoat[256];
-		sprintf_s(normalBoat, sizeof(normalBoat), "BoatRot TargetYaw: %f\n",
+		sprintf_s(normalBoat, sizeof(normalBoat), "Time Spent Winching: %f\n",
 			  boat->rOutput);
 		OutputDebugString(normalBoat); 
 #endif

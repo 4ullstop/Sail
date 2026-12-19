@@ -147,6 +147,51 @@ UpdateWorldTime(world_clock* worldClock)
     
 }
 
+internal void
+IconAtlasVertexAssignment(ui_update* update, icon_type type, atlas_info* atlas, game_framework_dll_code* gameFrameworkCode)
+{
+    i32 index = (i32)type;
+    i32 lw = atlas->refWidth;
+
+    i32 col = index % atlas->columns;
+    i32 row = index / atlas->columns;
+
+    i32 lowU = col * lw;
+    i32 highU = (col + 1) * lw;
+    i32 lowV = row * lw;
+    i32 highV = (row + 1) * lw;
+
+    v2 lowUV = v2{((r32)lowU / (r32)atlas->width), ((r32)lowV / (r32)atlas->height)};
+    v2 highUV = v2{((r32)highU / (r32)atlas->width), ((r32)highV / (r32)atlas->height)};
+
+    gameFrameworkCode->GameUIToNDC(update, update->ndcBaseInfo, screenDimensions);
+    gameFrameworkCode->GameUIToNDC(update, update->ndcInfo, screenDimensions);
+    
+    update->ndcInfo[0].uv[0] = lowUV.x;
+    update->ndcInfo[0].uv[1] = lowUV.y;
+
+    update->ndcInfo[1].uv[0] = highUV.x;
+    update->ndcInfo[1].uv[1] = lowUV.y;
+
+    update->ndcInfo[2].uv[0] = lowUV.x;
+    update->ndcInfo[2].uv[1] = highUV.y;
+
+    update->ndcInfo[3].uv[0] = highUV.x;
+    update->ndcInfo[3].uv[1] = highUV.y;
+}
+
+internal void
+InitAtlasElement(v2 size, v2 position, ui_element* element, texture* atlasTexture, icon_type type, atlas_info* iconAtlas, game_framework_dll_code* gameFrameworkCode)
+{
+    //don't forget to init the atlas for atlas_info and position for the elements
+    element->usesAtlas = true;
+    element->uiTexture = atlasTexture;
+    element->uiInfo = &iconAtlas->elementInfo[iconAtlas->elementIndex++];
+    element->uiInfo->position = position;
+    element->uiInfo->size = size;
+    IconAtlasVertexAssignment(element->uiInfo, type, iconAtlas, gameFrameworkCode);
+}
+
 internal v2
 GetLocationFromUI(v2 a, v2 b)
 {
@@ -211,7 +256,7 @@ UpdateWindTimesUI(sailing* sailInfo, hud* gameHUD)
 internal void
 TextAtlasSetup(hud* HUD)
 {
-    text_atlas_info* textAtlas = &HUD->textAtlas;
+    atlas_info* textAtlas = &HUD->textAtlas;
     texture* atlasTexture = HUD->wordAtlas.uiTexture;
 
     textAtlas->width = 256;
@@ -238,6 +283,32 @@ TextAtlasSetup(hud* HUD)
     textAtlas->asciiCharRange = asciiCharRange;
     textAtlas->asciiNumRange = asciiNumRange;
 }
+
+internal void
+IconAtlasSetup(hud* gameHUD, i32 numOfAtlasElements)
+{
+    atlas_info* atlas = &gameHUD->iconAtlas;
+    texture* atlasTexture = gameHUD->iconAtlasElement.uiTexture;
+
+    atlas->width = 256;
+    atlas->height = 256;
+
+    atlas->columns = 8;
+    atlas->rows = 8;
+
+    atlas->refWidth = atlas->width / atlas->columns;
+    atlas->refHeight = atlas->height / atlas->rows;
+
+    atlas->numOfAtlasElements = numOfAtlasElements;
+    
+    for (i32 i = 0; i < atlas->numOfAtlasElements; i++)
+    {
+	atlas->elementInfo[i] = {};
+    }
+
+    gameHUD->allAtlases[gameHUD->atlasIndex++] = atlas;
+}
+
 
 internal v2
 RotateUVR(v2 uv, r32 angleR)
@@ -299,7 +370,7 @@ SetMapVisibility(bool32 hidden, hud* gameHUD)
     {
 	gameHUD->mapPawns[i]->uiInfo->hidden = hidden;
     }
-    gameHUD->mapVisible = hidden;
+    gameHUD->menuVisible = hidden;
 }
 
 
@@ -1232,11 +1303,11 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     texture_load_info windTimes_02 = {"../data/textures/alphabet_texture_atlas.bmp", true};
     texture_load_info windTimes_03 = {"../data/textures/alphabet_texture_atlas.bmp", true};
     texture_load_info windTimeLayout = {"../data/textures/windtime_tablelayout.bmp", true};
+    texture_load_info boatHealth = {"../data/textures/boat_health.bmp", true};
+    texture_load_info iconTextureAtlas = {"../data/textures/icon_texture.bmp", true};
 
     
-
-    
-    texture_load_info allTextureInfo[25] = {testPathLoadInfo, windModelTexInfo, speedometerTexInfo, boatTexInfo, uiMap, uiBoat, leftSailTut, rightSailTut, skyboxCubemap, sunImg, lbTut, rbTut, compassUI, boatDirUI, windDirUI, maxSpeedUI, wordTextureAtlasUI, wordSpeedUI, boatCourseUI, mapCursorUI, timeWordUI, windTimes_01, windTimes_02, windTimes_03, windTimeLayout};
+    texture_load_info allTextureInfo[27] = {testPathLoadInfo, windModelTexInfo, speedometerTexInfo, boatTexInfo, uiMap, uiBoat, leftSailTut, rightSailTut, skyboxCubemap, sunImg, lbTut, rbTut, compassUI, boatDirUI, windDirUI, maxSpeedUI, wordTextureAtlasUI, wordSpeedUI, boatCourseUI, mapCursorUI, timeWordUI, windTimes_01, windTimes_02, windTimes_03, windTimeLayout, boatHealth, iconTextureAtlas};
     
 
 
@@ -1244,7 +1315,7 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->gameTextures = gameFrameworkCode->GameLoadTextures(allTextureInfo,
 								 platformInfo->frameworkArenas.setupArena,
 								 platformInfo->frameworkArenas.perFrameArena,
-								 25,
+								 27,
 								 screenDimensions,
 								 DEBUGPlatformReadEntireFile,
 								 memoryPoolCode);
@@ -1386,6 +1457,51 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     gameHUD->speedText.uiTexture = &initData->gameTextures.textures[tl_wordatlas_ui - 1];
     gameHUD->speedText.uiInfo = &initData->gameTextures.textures[tl_wordatlas_ui - 1].uiInfo;
     gameHUD->speedText.uiInfo->textElement.textSpacing = -10.8f;
+
+
+    v2 iconAtlasLocation = {};
+    v2 iconAtlasSize = {32.0f, 32.0f};
+    gameFrameworkCode->GameUpdateUITexture(iconAtlasSize,
+					   iconAtlasLocation,
+					   &initData->gameTextures.textures[tl_icon_atlas_ui - 1].uiInfo,
+					   screenDimensions);
+    gameHUD->iconAtlasElement.uiTexture = &initData->gameTextures.textures[tl_icon_atlas_ui - 1];
+    gameHUD->iconAtlasElement.uiInfo = &initData->gameTextures.textures[tl_icon_atlas_ui - 1].uiInfo;
+
+    v2 boatHealthBarLoc = {75.0f, screenHeight - 25.0f};
+    v2 playerHealthBarLoc = {75.0f, screenHeight - 50.0f};
+    v2 playerFoodBarLoc = {75.0f, screenHeight - 75.0f};    
+
+    IconAtlasSetup(gameHUD, ICONELEMENTCOUNT);
+    v2 phIconLoc = {playerHealthBarLoc.x - 48.0f, playerHealthBarLoc.y - 48.0f};
+    v2 bhIconLoc = {boatHealthBarLoc.x - 48.0f, boatHealthBarLoc.y - 48.0f};
+    v2 fhIconLoc = {playerFoodBarLoc.x - 48.0f, playerFoodBarLoc.y - 48.0f};
+    
+    InitAtlasElement(iconAtlasSize,
+		     phIconLoc,
+		     &gameHUD->playerHealthIcon,
+		     gameHUD->iconAtlasElement.uiTexture,
+		     eit_health,
+		     &gameHUD->iconAtlas,
+		     gameFrameworkCode);
+
+    InitAtlasElement(iconAtlasSize,
+		     bhIconLoc,
+		     &gameHUD->boatHealthIcon,
+		     gameHUD->iconAtlasElement.uiTexture,
+		     eit_boat_health,
+		     &gameHUD->iconAtlas,
+		     gameFrameworkCode);
+
+    InitAtlasElement(iconAtlasSize,
+		     fhIconLoc,
+		     &gameHUD->playerFoodIcon,
+		     gameHUD->iconAtlasElement.uiTexture,
+		     eit_food,
+		     &gameHUD->iconAtlas,
+		     gameFrameworkCode);
+
+
     
     char* speedText = "0.1";
     UpdateTextUI(gameHUD->speedText.uiInfo, speedText, 3);
@@ -1456,6 +1572,18 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
 
     
     SetMapPawns(gameHUD);
+
+    v2 boatHealthSize = {1014.0f, 749.0f};
+    boatHealthSize *= 0.9f;
+    v2 screenMiddle = {screenWidth / 2.0f, screenHeight / 2.0f};
+    v2 boatHealthLocation = {screenMiddle.x - (boatHealthSize.x / 2.0f), screenMiddle.y - (boatHealthSize.y / 2.0f)};
+    gameFrameworkCode->GameUpdateUITexture(boatHealthSize,
+					   boatHealthLocation,
+					   &initData->gameTextures.textures[tl_boat_health_ui - 1].uiInfo,
+					   screenDimensions);
+    gameHUD->boatHealth.uiTexture = &initData->gameTextures.textures[tl_boat_health_ui - 1];
+    gameHUD->boatHealth.uiInfo = &initData->gameTextures.textures[tl_boat_health_ui - 1].uiInfo;
+    gameHUD->boatHealth.uiInfo->hidden = true;
     
     //Game models
     
@@ -1790,16 +1918,35 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->skybox->unlit = true;
 
 
-    v2 boatHealthBarLoc = {100.0f, 50.0f};
-    v2 playerHealthBarLoc = {100.0f, 70.0f};
-    v2 playerFoodBarLoc = {100.0f, 90.0f};
+
+    v2 sailHealthBarLoc = {625.0f, 350.0f};
+    v2 sheetHealthBarLoc = {300.0f, 470.0f};
+    v2 hullHealthBarLoc = {850.0f, 675.0f};
+
     initData->boat.healthComponent = InitHealthComponent(0.0f, 100.0f, boatHealthBarLoc);
+    
+    initData->boat.sailHealth = InitHealthComponent(0.0f, 100.0f, sailHealthBarLoc, true);
+    
+    initData->boat.sheetHealth = InitHealthComponent(0.0f, 100.0f, sheetHealthBarLoc, true);
+
+    initData->boat.hullHealth = InitHealthComponent(0.0f, 100.0f, hullHealthBarLoc, true);
+
+    
+    
     initData->player = {};
     initData->player.playerHealth = InitHealthComponent(0.0f, 100.0f, playerHealthBarLoc);
     initData->player.playerFood = InitHealthComponent(0.0f, 100.0f, playerFoodBarLoc);
+    
     initData->allHealthBars[0] = &initData->boat.healthComponent;
     initData->allHealthBars[1] = &initData->player.playerHealth;
-    initData->allHealthBars[2] = &initData->player.playerFood;
+    initData->allHealthBars[2] = &initData->player.playerFood;    
+    initData->allHealthBars[3] = &initData->boat.sailHealth;
+    initData->allHealthBars[4] = &initData->boat.sheetHealth;
+    initData->allHealthBars[5] = &initData->boat.hullHealth;
+
+    
+
+    
     return(cameraResult);
 }
 
@@ -2059,7 +2206,7 @@ ApplyBoatWaveRotations(boat_entity* boat, game_ocean* ocean)
     r32 w = (r32)(sqrtf(Dot(aLenSq3, bLenSq3))) + (Dot(a, b));
     v4 quat = {v.x, v.y, v.z, w};
 
-    r32 maxTiltDeg = 33.0f;
+    r32 maxTiltDeg = 10.0f;
     r32 maxTiltRad = (r32)DEG2RAD(maxTiltDeg);
     r32 intensity = boat->tiltAffect;
 
@@ -2282,7 +2429,7 @@ InterpretControllerInformation(game_controller_input* pad, bool32 rotateClockwis
 				       yAxis,
 				       winchDeg,
 				       boat->objInfo->modelMatrix);
-
+	    boat->timeSpentWinching += 0.01f;
 	}
 
 			
@@ -2427,6 +2574,105 @@ TeleportOceanGrid(boat_entity* boat)
 
 }
 
+internal void
+ShowHideMenu(game_state* gameState, bool32 hidden)
+{
+    hud* gameHUD = gameState->gameHUD;
+    gameHUD->menuVisible = hidden;    
+    switch (gameHUD->mode)
+    {
+    case eum_map:
+    {
+	for (i32 i = 0; i < NUMOFMAPPAWNS; i++)
+	{
+	    gameHUD->mapPawns[i]->uiInfo->hidden = hidden;
+	}
+    } break;
+    case eum_health:
+    {
+	gameState->allHealthBars[3]->hideHealthBar = hidden;
+	gameState->allHealthBars[4]->hideHealthBar = hidden;
+	gameState->allHealthBars[5]->hideHealthBar = hidden;
+	gameHUD->boatHealth.uiInfo->hidden = hidden;
+    } break;
+    default:
+    {
+
+    } break;
+    }
+}
+
+internal void
+SwapMenus(game_state* gameState, bool32 hidden)
+{
+    hud* gameHUD = gameState->gameHUD;
+    gameState->gameHUD->menuVisible = hidden;
+    switch (gameHUD->mode)
+    {
+    case eum_map:
+    {
+	for (i32 i = 0; i < NUMOFMAPPAWNS; i++)
+	{
+	    gameHUD->mapPawns[i]->uiInfo->hidden = hidden;
+	    
+	}
+
+	gameState->allHealthBars[3]->hideHealthBar = true;
+	gameState->allHealthBars[4]->hideHealthBar = true;
+	gameState->allHealthBars[5]->hideHealthBar = true; 	
+    } break;
+    case eum_health:
+    {
+	gameHUD->boatHealth.uiInfo->hidden = hidden;
+	gameState->allHealthBars[3]->hideHealthBar = false;
+	gameState->allHealthBars[4]->hideHealthBar = false;
+	gameState->allHealthBars[5]->hideHealthBar = false; 
+    } break;
+    default:
+    {
+
+    } break;
+    }
+}
+
+internal void
+ChangeUIMode(game_state* gameState, bool32 left)
+{
+    hud* gameHUD = gameState->gameHUD;
+    if (left)
+    {
+	SwapMenus(gameState, true);
+	gameHUD->uiModeIndex++;
+	if (gameHUD->uiModeIndex >= UIMODECOUNT)
+	{
+	    gameHUD->uiModeIndex = 0;
+	}
+	gameHUD->mode = (ui_mode)gameHUD->uiModeIndex;
+	SwapMenus(gameState, false);
+    }
+    else
+    {
+	SwapMenus(gameState, true);	
+	gameHUD->uiModeIndex--;
+	if (gameHUD->uiModeIndex < 0)
+	{
+	    gameHUD->uiModeIndex = UIMODECOUNT - 1;
+	}
+	gameHUD->mode = (ui_mode)gameHUD->uiModeIndex;
+	SwapMenus(gameState, false);
+    }
+    
+}
+
+internal void
+UpdateAllHealthBars(game_state* gameState)
+{
+    for (i32 i = 0; i < HEALTHBARCOUNT; i++)
+    {
+	*gameState->allHealthBars[i] = UpdateHealthComponent(*gameState->allHealthBars[i]);
+    }
+}
+
 #include "scripting.cpp"
 #include "sail_data_collection.cpp"
 
@@ -2523,8 +2769,10 @@ extern "C" SAIL_UPDATE(SailUpdate)
 	    if (controller->two.started)
 	    {
 		controller->two.started = false;
-		boat->healthComponent.appliedDamage += 10.0f;
+		boat->sheetHealth.appliedDamage += 10.0f;
 	    }
+	    
+	    UpdateAllHealthBars(gameState);
 	    BoatHealth(boat);
 	    
 	    v4 newLocation = {};
@@ -2575,14 +2823,18 @@ extern "C" SAIL_UPDATE(SailUpdate)
 	    }
 	    if ((padController->one.halfTransitionCount == 1) && (padController->one.endedDown))
 	    {
-		SetMapVisibility(!gameState->gameHUD->mapVisible, gameState->gameHUD);
-		if (gameState->gameHUD->mapVisible)
+
+		gameState->gameHUD->menuVisible = !gameState->gameHUD->menuVisible;
+		
+		if (gameState->gameHUD->menuVisible)
 		{
 		    gameState->playMode = epm_play;
+		    ShowHideMenu(gameState, true);		    
 		}
 		else
 		{
 		    gameState->playMode = epm_ui;
+		    ShowHideMenu(gameState, false);		    		    
 		}
 	    }		
 	    
@@ -2720,7 +2972,7 @@ extern "C" SAIL_UPDATE(SailUpdate)
 								    main->targetSailRotations.y);
 		    
 
-
+			
 			main->targetYaw = newYaw;
 			if (controller->moveRight.endedDown)
 			{
@@ -2729,72 +2981,99 @@ extern "C" SAIL_UPDATE(SailUpdate)
 
 //		    CancelRotationVariance(boat);
 		    }
+		    boat->rOutput = boat->timeSpentWinching;
+		    if (boat->timeSpentWinching >= 5.0f)
+		    {
+			boat->sheetHealth.appliedDamage += 10.0f;
+			boat->timeSpentWinching = 0.0f;
+		    }
 		}
 	    }
 	    else if (gameState->playMode == epm_ui)
 	    {
-		if ((padController->moveLeft.endedDown) || (padController->moveRight.endedDown) ||
-		    (padController->moveUp.endedDown) || (padController->moveDown.endedDown))
+		hud* gameHUD = gameState->gameHUD;
+
+		if (padController->five.halfTransitionCount == 1 && padController->five.endedDown)
 		{
-		    r32 xChange, yChange;
-		    xChange = deltaTime * (padController->leftStickAverageX * CURSORSENS);
-		    yChange = deltaTime * (-padController->leftStickAverageY * CURSORSENS);
-		    UpdateCursor(xChange,
-				 yChange,
-				 &gameState->gameHUD->cursor,
-				 &gameState->gameHUD->map,
-				 gameFrameworkCode);
+		    ChangeUIMode(gameState, true);
+		}
+		else if (padController->six.halfTransitionCount == 1 && padController->six.endedDown)
+		{
+		    ChangeUIMode(gameState, false);
+		}
+		
+		if (gameHUD->mode == eum_map)
+		{
+		    if ((padController->moveLeft.endedDown) || (padController->moveRight.endedDown) ||
+			(padController->moveUp.endedDown) || (padController->moveDown.endedDown))
+		    {
+			r32 xChange, yChange;
+			xChange = deltaTime * (padController->leftStickAverageX * CURSORSENS);
+			yChange = deltaTime * (-padController->leftStickAverageY * CURSORSENS);
+			UpdateCursor(xChange,
+				     yChange,
+				     &gameState->gameHUD->cursor,
+				     &gameState->gameHUD->map,
+				     gameFrameworkCode);
 
 		    
-		}
-		if (padController->two.halfTransitionCount == 1 && padController->two.endedDown)
-		{
-		    //start our line segment stuff
-		    if (gameState->gameHUD->numOfDrawnLines <= MAXLINECOUNT - 1)
-		    {
-			v2 adjustedCursor = gameState->gameHUD->cursor.pos;
-			v2 cursorSize = gameState->gameHUD->mapCursor.uiInfo->size;
-
-			adjustedCursor.x = gameState->gameHUD->cursor.pos.x + (cursorSize.x * 0.5f);
-			adjustedCursor.y = gameState->gameHUD->cursor.pos.y + ((cursorSize.y));	
-
-			v2 relativeCursor = adjustedCursor - gameState->gameHUD->map.uiInfo->position;
-			
-			if (gameState->gameHUD->numOfDrawnLines > 0)
-			{
-			    //prev position of line is the start
-			    // a is new start
-			    v2 prevEnd = gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines - 1].b;
-			    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
-				DefineUILineSegment(prevEnd, adjustedCursor);
-
-			    ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
-
-			    v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
-									  gameState->gameHUD->map.uiInfo->position,
-									  gameState->gameHUD->map.uiInfo->size);
-			    
-			    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
-
-			}
-			else
-			{
-			    ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
-			    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
-				DefineUILineSegment(gameState->gameHUD->mapPlayer.ndcPos, adjustedCursor);
-			    
-
-			    v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
-									  gameState->gameHUD->map.uiInfo->position,
-									  gameState->gameHUD->map.uiInfo->size);
-			    
-
-			    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
-				
-				
-			}
-			(gameState->gameHUD->numOfDrawnLines)++;
 		    }
+		    if (padController->two.halfTransitionCount == 1 && padController->two.endedDown)
+		    {
+			//start our line segment stuff
+			if (gameState->gameHUD->numOfDrawnLines <= MAXLINECOUNT - 1)
+			{
+			    v2 adjustedCursor = gameState->gameHUD->cursor.pos;
+			    v2 cursorSize = gameState->gameHUD->mapCursor.uiInfo->size;
+
+			    adjustedCursor.x = gameState->gameHUD->cursor.pos.x + (cursorSize.x * 0.5f);
+			    adjustedCursor.y = gameState->gameHUD->cursor.pos.y + ((cursorSize.y));	
+
+			    v2 relativeCursor = adjustedCursor - gameState->gameHUD->map.uiInfo->position;
+			
+			    if (gameState->gameHUD->numOfDrawnLines > 0)
+			    {
+				//prev position of line is the start
+				// a is new start
+				v2 prevEnd = gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines - 1].b;
+				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
+				    DefineUILineSegment(prevEnd, adjustedCursor);
+
+				ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
+
+				v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
+									      gameState->gameHUD->map.uiInfo->position,
+									      gameState->gameHUD->map.uiInfo->size);
+			    
+				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
+
+			    }
+			    else
+			    {
+				ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
+				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
+				    DefineUILineSegment(gameState->gameHUD->mapPlayer.ndcPos, adjustedCursor);
+			    
+
+				v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
+									      gameState->gameHUD->map.uiInfo->position,
+									      gameState->gameHUD->map.uiInfo->size);
+			    
+
+				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
+				
+				
+			    }
+			
+			    (gameState->gameHUD->numOfDrawnLines)++;
+			
+			}
+		    
+		    }
+		}
+		else if (gameHUD->mode == eum_health)
+		{
+
 		}
 	    }	    
 
@@ -2804,7 +3083,7 @@ extern "C" SAIL_UPDATE(SailUpdate)
 	    r32 addedVariance = Lerp(currYaw, boat->varianceTargetYaw, 1.0f - expf(-deltaTime * varianceSlerp));
 
 	    boat->currTargetYaw = (boat->currTargetYaw - boat->targetBoatRotations.yaw) + addedVariance;
-	    boat->rOutput = boat->currTargetYaw;
+//	    boat->rOutput = boat->currTargetYaw;
 	    boat->targetBoatRotations.yaw = Lerp(currYaw, boat->currTargetYaw, 1.0f - expf(-deltaTime * turnSlerp));
 
 
@@ -2941,7 +3220,7 @@ extern "C" SAIL_UPDATE(SailUpdate)
     //Convert screen locations to local screen location
     //MapValue(world, screen)
 
-    if (!gameState->gameHUD->mapVisible)
+    if (!gameState->gameHUD->menuVisible)
     {
 	ui_update* mapTextureInfo = &initData->gameTextures.textures[tl_ui_map - 1].uiInfo;
     
