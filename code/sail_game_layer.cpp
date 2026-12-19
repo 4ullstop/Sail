@@ -1195,6 +1195,7 @@ ProcessGamepadTurnMovement(boat_entity* boat, r32 turnSpeed, r32 triggerAverage)
 //External calls
 
 
+#include "terrain.cpp"
 
 extern "C" SAIL_INITIALIZE(SailInitialize)
 {
@@ -1944,7 +1945,12 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->allHealthBars[4] = &initData->boat.sheetHealth;
     initData->allHealthBars[5] = &initData->boat.hullHealth;
 
-    
+
+    //Terrain initialization
+    v4 terrainLocation = {0.0f, 0.0f, 0.0f, 0.0f};
+    v2 terrainDimensions = {100.0f, 100.0f};
+    v2U terrainSliceDimensions = {400, 400};
+    initData->allTerrain.land[0] = InitTerrainGrid(terrainLocation, terrainDimensions, terrainSliceDimensions);
 
     
     return(cameraResult);

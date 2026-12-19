@@ -95,12 +95,16 @@ struct global_lighting
     DirectX::XMVECTOR lightColor;
 };
 
-struct ocean_buffers
+struct grid_buffers
 {
     ID3D11Buffer* vertBuffer;
     ID3D11Buffer* indexBuffer;
+    i32 indexCount;    
+};
 
-    i32 indexCount;
+struct ocean_buffers
+{
+    grid_buffers gridBuffers;
     ID3D11Buffer* oceanUpdateBuffer;    
     ID3D11Buffer* oceanSineConstants;
 
@@ -163,6 +167,8 @@ struct sail_constant_buffers
     ID3D11Buffer* lineSegmentBuffers[MAXLINECOUNT];
 
     ID3D11Buffer* healthBarBuffers[HEALTHBARCOUNT2];
+
+    grid_buffers terrainBuffers[LANDCOUNT];//might need to make new struct if you need more things yk
 };
 
 struct alignas(16) line_segment_constant_buffer
@@ -170,6 +176,18 @@ struct alignas(16) line_segment_constant_buffer
     DirectX::XMFLOAT2 a;
     DirectX::XMFLOAT2 b;
     DirectX::XMFLOAT4 colorThick; //storing the thickness in the alpha value
+};
+
+struct win32_grid
+{
+    vertex_position_color* verts;
+    u32* indices;
+};
+
+struct ocean
+{
+    game_ocean* gameOcean;
+    win32_grid win32Grid;
 };
 
 #define SAIL_WIN32_H

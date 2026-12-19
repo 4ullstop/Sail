@@ -30,20 +30,20 @@ InitGameOceanValues()
     v4 oceanRot = QuaternionIdentity();
     v4 oceanScale = {1.0f, 1.0f, 1.0f, 1.0f};
     
-    result.oceanModelMat = CreateModelMatrix(oceanScale,
+    result.planeGrid.modelMat = CreateModelMatrix(oceanScale,
 						oceanRot,
 						oceanLoc);
-    result.oceanModelMat = result.oceanModelMat * Identity();
-    result.sliceWidth = 1200;
-    result.sliceLength = 1200;
-    result.width = 400.0f;
-    result.length = 400.0f;
+    result.planeGrid.modelMat = result.planeGrid.modelMat * Identity();
+    result.planeGrid.sliceWidth = 1200;
+    result.planeGrid.sliceLength = 1200;
+    result.planeGrid.width = 400.0f;
+    result.planeGrid.length = 400.0f;
 
 
-    result.vertexCountX = result.sliceWidth + 1;
-    result.vertexCountZ = result.sliceLength + 1;
-    result.resolution = result.vertexCountX * result.vertexCountZ;
-    result.planeSize = 0.5f;
+    result.planeGrid.vertexCountX = result.planeGrid.sliceWidth + 1;
+    result.planeGrid.vertexCountZ = result.planeGrid.sliceLength + 1;
+    result.planeGrid.resolution = result.planeGrid.vertexCountX * result.planeGrid.vertexCountZ;
+    result.planeGrid.gridSize = 0.5f;
 
     CreateOceanGridWaveValues(&result);
     

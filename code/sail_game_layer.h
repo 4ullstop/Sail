@@ -6,6 +6,7 @@
 #include "scripting.h"
 #include "sail_data_collection.h"
 #include "ocean.h"
+#include "terrain.h"
 
 #if defined(_MSC_VER)
 #define GAME_CALL __vectorcall
@@ -230,6 +231,8 @@ struct game_state
 
     game_ocean* gameOcean;
     health* allHealthBars[HEALTHBARCOUNT];//make sure you assign these
+
+    terrain* terrainInfo;
 };
 
 enum sail_orientation
@@ -561,6 +564,8 @@ struct sail_initialize_data
 
     fp_player player;
     health* allHealthBars[HEALTHBARCOUNT];
+
+    terrain allTerrain;
 };
 
 struct platform_info

@@ -28,6 +28,11 @@ global_variable r32 screenHeight = 720;
 #include <dxgi1_6.h>
 #include <xinput.h>
 
+/*
+  watch:
+https://www.youtube.com/watch?v=IRK8h67ol7Q&pp=ugUEEgJlbg%3D%3D
+ */
+
 internal void
 HRBox(HRESULT hr, char* message)
 {
@@ -243,12 +248,46 @@ struct game_vertex_pos_color
     v2 texCoord;
 };
 
-struct ocean
+internal grid_buffers
+CreateGridBuffers(win32_grid* inGrid, grid* gameGrid)
 {
-    game_ocean* gameOcean;
-    vertex_position_color* verts;
-    u32* indices;    
-};
+    grid_buffers result = {};
+    HRESULT hr = {};
+
+    D3D11_BUFFER_DESC gridDesc = {};
+    gridDesc.Usage = D3D11_USAGE_DEFAULT;
+    gridDesc.ByteWidth = sizeof(vertex_position_color) * gameGrid->resolution;
+    gridDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    gridDesc.MiscFlags = 0;
+    gridDesc.CPUAccessFlags = 0;
+
+    D3D11_SUBRESOURCE_DATA vertData = {};
+    ZeroMemory(&vertData, sizeof(D3D11_SUBRESOURCE_DATA));
+    vertData.pSysMem = inGrid->verts;
+    vertData.SysMemPitch = 0;
+    vertData.SysMemSlicePitch = 0;
+
+    hr = d3dDevice->CreateBuffer(&gridDesc,
+				 &vertData,
+				 &result.vertBuffer);
+
+    CD3D11_BUFFER_DESC indexDesc(
+	sizeof(u32) * gameGrid->indexCount,
+	D3D11_BIND_INDEX_BUFFER);
+
+    result.indexCount = gameGrid->indexCount;
+    D3D11_SUBRESOURCE_DATA indexData;
+    ZeroMemory(&indexData, sizeof(D3D11_SUBRESOURCE_DATA));
+    indexData.pSysMem = inGrid->indices;
+    indexData.SysMemPitch = 0;
+    indexData.SysMemSlicePitch = 0;
+
+    hr = d3dDevice->CreateBuffer(&indexDesc,
+				 &indexData,
+				 &result.indexBuffer);
+
+    return(result);
+}
 
 internal ocean_buffers
 CreateOceanBuffers(ocean* oceanGrid)
@@ -256,38 +295,8 @@ CreateOceanBuffers(ocean* oceanGrid)
     ocean_buffers buffers = {};
 
     HRESULT hr = {};
-    
-    D3D11_BUFFER_DESC oceanDesc = {};
-    oceanDesc.Usage = D3D11_USAGE_DEFAULT;
-    oceanDesc.ByteWidth = sizeof(vertex_position_color) * oceanGrid->gameOcean->resolution;
-    oceanDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    oceanDesc.MiscFlags = 0;
-    oceanDesc.CPUAccessFlags = 0;
 
-    D3D11_SUBRESOURCE_DATA oceanVertData = {};
-    ZeroMemory(&oceanVertData, sizeof(D3D11_SUBRESOURCE_DATA));
-    oceanVertData.pSysMem = oceanGrid->verts;
-    oceanVertData.SysMemPitch = 0;
-    oceanVertData.SysMemSlicePitch = 0;
-
-    hr = d3dDevice->CreateBuffer(&oceanDesc,
-				 &oceanVertData,
-				 &buffers.vertBuffer);
-
-    CD3D11_BUFFER_DESC indexDesc(
-	sizeof(u32) * oceanGrid->gameOcean->indexCount,
-	D3D11_BIND_INDEX_BUFFER);
-
-    buffers.indexCount = oceanGrid->gameOcean->indexCount;
-    D3D11_SUBRESOURCE_DATA indexData;
-    ZeroMemory(&indexData, sizeof(D3D11_SUBRESOURCE_DATA));
-    indexData.pSysMem = oceanGrid->indices;
-    indexData.SysMemPitch = 0;
-    indexData.SysMemSlicePitch = 0;
-
-    hr = d3dDevice->CreateBuffer(&indexDesc,
-				 &indexData,
-				 &buffers.indexBuffer);
+    buffers.gridBuffers = CreateGridBuffers(&oceanGrid->win32Grid, &oceanGrid->gameOcean->planeGrid);
 
     D3D11_BUFFER_DESC dDesc = {};
     dDesc.Usage = D3D11_USAGE_DYNAMIC;
@@ -296,8 +305,6 @@ CreateOceanBuffers(ocean* oceanGrid)
     dDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 
     hr = d3dDevice->CreateBuffer(&dDesc, NULL, &buffers.oceanUpdateBuffer); 
-
-
 
     D3D11_BUFFER_DESC cbDesc = {};
     cbDesc.Usage = D3D11_USAGE_DEFAULT;
@@ -334,61 +341,61 @@ CreateOceanBuffers(ocean* oceanGrid)
     return(buffers);
 }
 
-internal void
-CreateOceanGrid(memory_arena* arena, ocean* oceanGrid)
+internal win32_grid
+CreateGrid(grid* inGrid, memory_arena* arena)
 {
-    //Create [100][100] grid, store in buffers and present for rendering
-
-    r32 dx = oceanGrid->gameOcean->width / oceanGrid->gameOcean->sliceWidth;
-    r32 dz = oceanGrid->gameOcean->length / oceanGrid->gameOcean->sliceLength;
-    r32 halfWidth = oceanGrid->gameOcean->width / 2.0f;
-    r32 halfLength = oceanGrid->gameOcean->length / 2.0f;
+    win32_grid result = {};
     
-    oceanGrid->verts =
-	(vertex_position_color*)memoryPoolCode.PushArraySized(arena, sizeof(vertex_position_color) * oceanGrid->gameOcean->resolution);
+    r32 dx = inGrid->width / inGrid->sliceWidth;
+    r32 dz = inGrid->length / inGrid->sliceLength;
+    r32 halfWidth = inGrid->width / 2.0f;
+    r32 halfLength = inGrid->length / 2.0f;
+    
+    result.verts =
+	(vertex_position_color*)memoryPoolCode.PushArraySized(arena, sizeof(vertex_position_color) * inGrid->resolution);
 
     
-    for (u32 z = 0, i = 0; z < oceanGrid->gameOcean->vertexCountZ; ++z)
+    for (u32 z = 0, i = 0; z < inGrid->vertexCountZ; ++z)
     {
 	r32 zPos = halfLength - (z * dz);
-	for (u32 x = 0; x < oceanGrid->gameOcean->vertexCountX; ++x)
+	for (u32 x = 0; x < inGrid->vertexCountX; ++x)
 	{
 	    r32 xPos = -halfWidth + (x * dx);
 	    vertex_position_color v;
 	    v.pos = {xPos, 0.0f, zPos};
 	    v.color = {0.2f, 0.2f, 0.8f};
-	    v.texCoord = {(r32)x / oceanGrid->gameOcean->sliceWidth, (r32)z / oceanGrid->gameOcean->sliceLength};
-	    oceanGrid->verts[i++] = v;
+	    v.texCoord = {(r32)x / inGrid->sliceWidth, (r32)z / inGrid->sliceLength};
+	    result.verts[i++] = v;
 	}
     }
 
-    u32 totalQuadCount = oceanGrid->gameOcean->sliceWidth * oceanGrid->gameOcean->sliceLength;
+    u32 totalQuadCount = inGrid->sliceWidth * inGrid->sliceLength;
     u32 totalIndexCount = totalQuadCount * 6;
-    oceanGrid->indices = (u32*)memoryPoolCode.PushArraySized(arena, sizeof(u32) * totalIndexCount);
+    result.indices = (u32*)memoryPoolCode.PushArraySized(arena, sizeof(u32) * totalIndexCount);
     u32 indexOffset = 0;
-    for (u32 z = 0; z < oceanGrid->gameOcean->sliceLength; ++z)
+    for (u32 z = 0; z < inGrid->sliceLength; ++z)
     {
-	for (u32 x = 0; x < oceanGrid->gameOcean->sliceWidth; ++x)
+	for (u32 x = 0; x < inGrid->sliceWidth; ++x)
 	{
-	    u32 topLeft = (u32)(z * oceanGrid->gameOcean->vertexCountX) + x;
+	    u32 topLeft = (u32)(z * inGrid->vertexCountX) + x;
 	    u32 topRight = topLeft + 1;
-	    u32 bottomLeft = (u32)((z + 1) * oceanGrid->gameOcean->vertexCountX) + x;
+	    u32 bottomLeft = (u32)((z + 1) * inGrid->vertexCountX) + x;
 	    u32 bottomRight = bottomLeft + 1;
 
-	    oceanGrid->indices[indexOffset++] = topLeft;
-	    oceanGrid->indices[indexOffset++] = bottomLeft;
-	    oceanGrid->indices[indexOffset++] = topRight;
+	    result.indices[indexOffset++] = topLeft;
+	    result.indices[indexOffset++] = bottomLeft;
+	    result.indices[indexOffset++] = topRight;
 
-	    oceanGrid->indices[indexOffset++] = topRight;
-	    oceanGrid->indices[indexOffset++] = bottomLeft;
-	    oceanGrid->indices[indexOffset++] = bottomRight;
+	    result.indices[indexOffset++] = topRight;
+	    result.indices[indexOffset++] = bottomLeft;
+	    result.indices[indexOffset++] = bottomRight;
 
 	}
     }
 
-    oceanGrid->gameOcean->indexCount = totalIndexCount;    
+    inGrid->indexCount = totalIndexCount;
+    return(result);
 }
-
 
 /*
 https://www.youtube.com/watch?v=PH9q0HNBjT4
@@ -993,6 +1000,22 @@ Render2D(shaders* shader, win32_spawnable_objs* win32Objs, game_state* gameState
 }
 
 internal void
+RenderTerrain(win32_grid* terrainGrid, grid_buffers* terrainBuffers, shaders* shader)
+{
+    HRESULT hr = {};
+    context->VSSetShader(shader->vertexShader, nullptr, 0);
+    context->PSSetShader(shader->pixelShader, nullptr, 0);
+
+    UINT stride = sizeof(vertex_position_color);
+    UINT offset = 0;
+
+    context->IASetVertexBuffers(0, 1, &terrainBuffers->vertBuffer, &stride, &offset);
+    context->IASetIndexBuffer(terrainBuffers->indexBuffer, DXGI_FORMAT_R32_UINT, 0);
+
+    context->DrawIndexed(terrainBuffers->indexCount, 0, 0);
+}
+
+internal void
 RenderOcean(ocean* oceanGrid, ocean_buffers* oceanBuffers, shaders* shader, sail_constant_buffers* cBuffers, texture_buffers* textures)
 {
     HRESULT hr = {};
@@ -1010,8 +1033,8 @@ RenderOcean(ocean* oceanGrid, ocean_buffers* oceanBuffers, shaders* shader, sail
     UINT ostride = sizeof(vertex_position_color);
     UINT ooffset = 0;
 
-    context->IASetVertexBuffers(0, 1, &oceanBuffers->vertBuffer, &ostride, &ooffset);
-    context->IASetIndexBuffer(oceanBuffers->indexBuffer, DXGI_FORMAT_R32_UINT, 0);
+    context->IASetVertexBuffers(0, 1, &oceanBuffers->gridBuffers.vertBuffer, &ostride, &ooffset);
+    context->IASetIndexBuffer(oceanBuffers->gridBuffers.indexBuffer, DXGI_FORMAT_R32_UINT, 0);
 
     context->VSSetConstantBuffers(1, 1, &oceanBuffers->oceanUpdateBuffer);
     context->VSSetConstantBuffers(2, 1, &oceanBuffers->oceanSineConstants);
@@ -1027,20 +1050,20 @@ RenderOcean(ocean* oceanGrid, ocean_buffers* oceanBuffers, shaders* shader, sail
     hr = context->Map(oceanBuffers->oceanUpdateBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
     //change object_constants
     ocean_update* data = (ocean_update*)mapped.pData;
-    DirectX::XMMATRIX dxMat = win32Code.Win32FromM4ToXMMATRIX(oceanGrid->gameOcean->oceanModelMat);
+    DirectX::XMMATRIX dxMat = win32Code.Win32FromM4ToXMMATRIX(oceanGrid->gameOcean->planeGrid.modelMat);
     dxMat = DirectX::XMMatrixTranspose(dxMat);
     DirectX::XMStoreFloat4x4(&data->modelMat, dxMat);
     data->t = oceanGrid->gameOcean->time;
     context->Unmap(oceanBuffers->oceanUpdateBuffer, 0);
 
     
-    context->DrawIndexed(oceanBuffers->indexCount,
+    context->DrawIndexed(oceanBuffers->gridBuffers.indexCount,
 		       0,
 		       0);
 }
 
 internal void
-Render(game_loaded_objs* gameObjs, win32_spawnable_objs* win32Objs, sail_constant_buffers* cBuffers, shaders* shader, dx_camera* dxCam, ocean_buffers* oceanBuffers, ocean* oceanGrid, global_lighting* sun, game_state* gameState)
+Render(game_loaded_objs* gameObjs, win32_spawnable_objs* win32Objs, sail_constant_buffers* cBuffers, shaders* shader, dx_camera* dxCam, ocean_buffers* oceanBuffers, ocean* oceanGrid, global_lighting* sun, game_state* gameState, win32_grid* terrainGrid, grid_buffers* terrainBuffers)
 {
     //Normal render setup
     r32 teal[] = {0.098f, 0.439f, 1.000f};
@@ -1174,6 +1197,7 @@ Render(game_loaded_objs* gameObjs, win32_spawnable_objs* win32Objs, sail_constan
 
     //temp ocean rendering code until we make new shaders and such
 
+    RenderTerrain(terrainGrid, terrainBuffers, shader);
     RenderOcean(oceanGrid, oceanBuffers, shader, cBuffers, win32Objs->textureBuffers);
 
 
@@ -1559,8 +1583,13 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
     ocean oceanGrid = {};
     oceanGrid.gameOcean = &sailInitData.gameOcean;
-    CreateOceanGrid(platformInfo.frameworkArenas.setupArena, &oceanGrid);
+    oceanGrid.win32Grid = CreateGrid(&oceanGrid.gameOcean->planeGrid, platformInfo.frameworkArenas.setupArena);
     ocean_buffers oceanBuffers = CreateOceanBuffers(&oceanGrid);
+
+
+    //Generating terrain
+    win32_grid terrainGrid = CreateGrid(&sailInitData.allTerrain.land[0], platformInfo.frameworkArenas.setupArena);
+    grid_buffers terrainBuffers = CreateGridBuffers(&terrainGrid, &sailInitData.allTerrain.land[0]);
     
     if (RegisterClass(&wc))
     {
@@ -2020,6 +2049,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    game_state gameState = {};
 	    gameState.gameHUD = &gameHUD;
 	    gameState.gameOcean = &sailInitData.gameOcean;
+	    gameState.terrainInfo = &sailInitData.allTerrain;
 	    for (i32 i = 0; i < HEALTHBARCOUNT; i++)
 	    {
 		gameState.allHealthBars[i] = sailInitData.allHealthBars[i];
@@ -2081,7 +2111,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 		v4 oceanNewLoc = {boat->objInfo->modelTransform.location.x, BOATFROMWATER, boat->objInfo->modelTransform.location.z, 1.0f};
 		v4 oceanScale = {1.0f, 1.0f, 1.0f, 1.0f};
 		v4 oceanRotation = QuaternionIdentity();
-		oceanGrid.gameOcean->oceanModelMat = CreateModelMatrix(oceanScale,
+		oceanGrid.gameOcean->planeGrid.modelMat = CreateModelMatrix(oceanScale,
 							oceanRotation,
 							oceanNewLoc);
 
@@ -2107,7 +2137,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 
 
 
-		Render(&sailInitData.gameObjs, &win32Buffers, &sailConstantBuffers, &gameShaders, &dxCam, &oceanBuffers, &oceanGrid, &sun, &gameState);
+		Render(&sailInitData.gameObjs, &win32Buffers, &sailConstantBuffers, &gameShaders, &dxCam, &oceanBuffers, &oceanGrid, &sun, &gameState, &terrainGrid, &terrainBuffers);
 
 		swapChain->Present(1, 0);
 
