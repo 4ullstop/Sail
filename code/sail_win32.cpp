@@ -82,9 +82,12 @@ global_variable ID3D11DepthStencilView* postProcessDepthStencilView;
 global_variable ID3D11RenderTargetView* postProcessRTV;
 global_variable ID3D11SamplerState* postProcessSamplerState;
 global_variable ID3D11ShaderResourceView* ppDepthSRV;
+global_variable ID3D11Texture2D* terrainTexture;
+global_variable ID3D11ShaderResourceView* terrainSRV;
 
 global_variable ID3D11SamplerState* textureSamplerState;
 global_variable ID3D11SamplerState* uiTextureSamplerState;
+global_variable ID3D11SamplerState* terrainSamplerState;
 
 
 global_variable ID3D11DepthStencilState* disableDepthState;
@@ -688,8 +691,13 @@ CreateShaders(shaders* gameShaders)
 				      nullptr,
 				      &gameShaders->linePixelShader);
     
-	
-	
+    
+    debug_read_file_result terrainShaderResult = DEBUGPlatformReadEntireFile(&blankThread, "../build/terrain_vs.cso");
+    bytes = (BYTE*)terrainShaderResult.contents;
+    hr = d3dDevice->CreateVertexShader(terrainShaderResult.contents,
+				       terrainShaderResult.contentsSize,
+				       nullptr,
+				       &gameShaders->terrainVertexShader);
 }
 
 internal draw_buffers*
@@ -1003,9 +1011,12 @@ internal void
 RenderTerrain(win32_grid* terrainGrid, grid_buffers* terrainBuffers, shaders* shader)
 {
     HRESULT hr = {};
-    context->VSSetShader(shader->vertexShader, nullptr, 0);
+    context->VSSetShader(shader->terrainVertexShader, nullptr, 0);
     context->PSSetShader(shader->pixelShader, nullptr, 0);
 
+    context->VSSetShaderResources(0, 1, &terrainSRV);
+    context->VSSetSamplers(0, 1, &terrainSamplerState);
+    
     UINT stride = sizeof(vertex_position_color);
     UINT offset = 0;
 
@@ -1713,6 +1724,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    char* allNames[6] = {pxn, nxn, pyn, nyn, pzn, nzn};
 	    
 
+	    //may be dead code
 	    loaded_bitmap testBMP = DEBUGLoadBMP(&dummy,
 					    DEBUGPlatformReadEntireFile,
 					    pzn,
@@ -1770,6 +1782,55 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 						     &oceanBuffers.cubeMapSRV);
 	    HRBox(hr, "Ocean  buffer failed init");	    	    	    	    	    
 
+
+	    sail_constant_buffers sailConstantBuffers = {};
+
+	    //terrain texture height map testing
+	    D3D11_SAMPLER_DESC terrainSamplerDesc = {};
+	    terrainSamplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+	    terrainSamplerDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
+	    terrainSamplerDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
+	    terrainSamplerDesc.AddressW = D3D11_TEXTURE_ADDRESS_WRAP;
+	    terrainSamplerDesc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	    terrainSamplerDesc.MinLOD = 0;
+	    terrainSamplerDesc.MaxLOD = D3D11_FLOAT32_MAX;
+
+	    hr = d3dDevice->CreateSamplerState(&terrainSamplerDesc, &terrainSamplerState);
+
+
+	    loaded_bitmap terrainBitmap = DEBUGLoadBMP(&dummy,
+						       DEBUGPlatformReadEntireFile,
+						       "../data/textures/terrain_height.bmp",
+						       &memoryPoolCode,
+						       platformInfo.frameworkArenas.perFrameArena);
+
+	    
+	    D3D11_TEXTURE2D_DESC terrainTextureDesc = {};
+	    terrainTextureDesc.Width = terrainBitmap.width;
+	    terrainTextureDesc.Height = terrainBitmap.height;
+	    terrainTextureDesc.MipLevels = 1;
+	    terrainTextureDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+	    terrainTextureDesc.SampleDesc.Count = 1;
+	    terrainTextureDesc.SampleDesc.Quality = 0;
+	    terrainTextureDesc.Usage = D3D11_USAGE_DEFAULT;
+	    terrainTextureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	    terrainTextureDesc.CPUAccessFlags = 0;
+	    terrainTextureDesc.MiscFlags = 0;
+	    terrainTextureDesc.ArraySize = 1;
+
+	    D3D11_SUBRESOURCE_DATA terrainTextureData = {};
+	    terrainTextureData.pSysMem = terrainBitmap.pixels;
+	    terrainTextureData.SysMemPitch = terrainBitmap.width * sizeof(u32);
+
+	    D3D11_SHADER_RESOURCE_VIEW_DESC terrainSRVDesc;
+	    terrainSRVDesc.Format = terrainTextureDesc.Format;
+	    terrainSRVDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+	    terrainSRVDesc.Texture2D.MostDetailedMip = 0;
+	    terrainSRVDesc.Texture2D.MipLevels = 1;
+	    
+	    
+	    hr = d3dDevice->CreateTexture2D(&terrainTextureDesc, &terrainTextureData, &terrainTexture);
+	    hr = d3dDevice->CreateShaderResourceView(terrainTexture, &terrainSRVDesc, &terrainSRV);
 	    
 	    D3D11_DEPTH_STENCIL_DESC depthDesc3D = {};
 	    depthDesc3D.DepthEnable = TRUE;
@@ -1890,7 +1951,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    cbDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 
 	    
-	    sail_constant_buffers sailConstantBuffers = {};
+
 	    
 	    hr = d3dDevice->CreateBuffer(&cbDesc, NULL, &sailConstantBuffers.dynamicVBuffer);
 	    HRBox(hr, "Dynamic vbuffer failed init"); 	    	    	    	    	    

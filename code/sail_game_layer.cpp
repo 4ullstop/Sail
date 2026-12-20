@@ -27,7 +27,7 @@ global_variable r32 screenWidth = 1280.0f;
 global_variable r32 screenHeight = 720.0f;
 global_variable v2 screenDimensions = {screenWidth, screenHeight};
 
-#define STARTFREECAM 0
+#define STARTFREECAM 1
 #define CAMMOVESPEED 50.0f;
 #define PLAYTUTORIAL 0
 /*

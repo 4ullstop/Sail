@@ -79,6 +79,8 @@ struct shaders
 
     ID3D11PixelShader* linePixelShader;
     ID3D11InputLayout* lineShaderInputLayout;
+
+    ID3D11VertexShader* terrainVertexShader;
 };
 
 struct alignas(16) ocean_sine_constant
@@ -169,6 +171,8 @@ struct sail_constant_buffers
     ID3D11Buffer* healthBarBuffers[HEALTHBARCOUNT2];
 
     grid_buffers terrainBuffers[LANDCOUNT];//might need to make new struct if you need more things yk
+
+    
 };
 
 struct alignas(16) line_segment_constant_buffer

@@ -39,6 +39,8 @@ fxc.exe -nologo /Od /Zi /T ps_5_0 /E PS /Fo pp_ps.cso "S:\code\post_process_ps.h
 
 fxc.exe -nologo /Od /Zi /T ps_5_0 /E PS /Fo line_shader_ps.cso "S:\code\line_shader_ps.hlsl"
 
+fxc.exe -nologo /Od /Zi /T vs_5_0 /Fo terrain_vs.cso "S:\code\terrain_vs.hlsl"
+
 if %package% EQU 1 (
    cl %commonCompilerFlags% ..\..\code\sail_game_layer.cpp /LD /link /EXPORT:SailUpdate /EXPORT:SailInitialize
    rc.exe -nologo ..\..\code\app.rc 
