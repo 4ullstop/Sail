@@ -289,6 +289,15 @@ CreateGridBuffers(win32_grid* inGrid, grid* gameGrid)
 				 &indexData,
 				 &result.indexBuffer);
 
+    D3D11_BUFFER_DESC updateDesc = {};
+    updateDesc.Usage = D3D11_USAGE_DYNAMIC;
+    updateDesc.ByteWidth = sizeof(object_constants);
+    updateDesc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    updateDesc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+
+    
+    hr = d3dDevice->CreateBuffer(&updateDesc, NULL, &result.updateBuffer);
+
     return(result);
 }
 
@@ -375,6 +384,7 @@ CreateGrid(grid* inGrid, memory_arena* arena)
     u32 totalQuadCount = inGrid->sliceWidth * inGrid->sliceLength;
     u32 totalIndexCount = totalQuadCount * 6;
     result.indices = (u32*)memoryPoolCode.PushArraySized(arena, sizeof(u32) * totalIndexCount);
+
     u32 indexOffset = 0;
     for (u32 z = 0; z < inGrid->sliceLength; ++z)
     {
@@ -397,6 +407,7 @@ CreateGrid(grid* inGrid, memory_arena* arena)
     }
 
     inGrid->indexCount = totalIndexCount;
+    result.modelMat = inGrid->modelMat;
     return(result);
 }
 
@@ -1014,6 +1025,9 @@ RenderTerrain(win32_grid* terrainGrid, grid_buffers* terrainBuffers, shaders* sh
     context->VSSetShader(shader->terrainVertexShader, nullptr, 0);
     context->PSSetShader(shader->pixelShader, nullptr, 0);
 
+
+    context->VSSetConstantBuffers(0, 1, &shader->vsConstantBuffer);
+    context->VSSetConstantBuffers(1, 1, &terrainBuffers->updateBuffer);
     context->VSSetShaderResources(0, 1, &terrainSRV);
     context->VSSetSamplers(0, 1, &terrainSamplerState);
     
@@ -1022,6 +1036,16 @@ RenderTerrain(win32_grid* terrainGrid, grid_buffers* terrainBuffers, shaders* sh
 
     context->IASetVertexBuffers(0, 1, &terrainBuffers->vertBuffer, &stride, &offset);
     context->IASetIndexBuffer(terrainBuffers->indexBuffer, DXGI_FORMAT_R32_UINT, 0);
+
+
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    hr = context->Map(terrainBuffers->updateBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+    object_constants* data = (object_constants*)mapped.pData;
+    DirectX::XMMATRIX dxMat = win32Code.Win32FromM4ToXMMATRIX(terrainGrid->modelMat);
+    dxMat = DirectX::XMMatrixTranspose(dxMat);
+    DirectX::XMStoreFloat4x4(&data->modelMat, dxMat);
+    context->Unmap(terrainBuffers->updateBuffer, 0);
+
 
     context->DrawIndexed(terrainBuffers->indexCount, 0, 0);
 }

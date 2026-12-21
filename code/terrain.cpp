@@ -8,8 +8,8 @@ InitTerrainGrid(v4 location, v2 dimensions, v2U sliceDimensions)
     v4 scale = {1.0f, 1.0f, 1.0f, 1.0f};
 
     result.modelMat = CreateModelMatrix(scale,
-				      rotation,
-				      location);
+					rotation,
+					location);
     result.sliceDimensions = sliceDimensions;
     result.dimensions = dimensions;
     result.vertexCountX = result.sliceWidth + 1;

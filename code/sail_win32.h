@@ -101,6 +101,7 @@ struct grid_buffers
 {
     ID3D11Buffer* vertBuffer;
     ID3D11Buffer* indexBuffer;
+    ID3D11Buffer* updateBuffer;
     i32 indexCount;    
 };
 
@@ -121,7 +122,6 @@ struct ocean_buffers
 
 struct object_constants
 {
-//    DirectX::XMFLOAT4 worldPos;
     DirectX::XMFLOAT4X4 modelMat;
 };
 
@@ -186,6 +186,7 @@ struct win32_grid
 {
     vertex_position_color* verts;
     u32* indices;
+    m4 modelMat;
 };
 
 struct ocean

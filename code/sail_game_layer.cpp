@@ -1947,7 +1947,7 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
 
 
     //Terrain initialization
-    v4 terrainLocation = {0.0f, 0.0f, 0.0f, 0.0f};
+    v4 terrainLocation = {10.0f, -1.2f, 10.0f, 0.0f};
     v2 terrainDimensions = {100.0f, 100.0f};
     v2U terrainSliceDimensions = {400, 400};
     initData->allTerrain.land[0] = InitTerrainGrid(terrainLocation, terrainDimensions, terrainSliceDimensions);
