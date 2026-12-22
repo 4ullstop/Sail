@@ -27,7 +27,8 @@ global_variable r32 screenWidth = 1280.0f;
 global_variable r32 screenHeight = 720.0f;
 global_variable v2 screenDimensions = {screenWidth, screenHeight};
 
-#define STARTFREECAM 1
+#define STARTFREECAM 0
+#define FP 1
 #define CAMMOVESPEED 50.0f;
 #define PLAYTUTORIAL 0
 /*
@@ -1937,6 +1938,7 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     initData->player = {};
     initData->player.playerHealth = InitHealthComponent(0.0f, 100.0f, playerHealthBarLoc);
     initData->player.playerFood = InitHealthComponent(0.0f, 100.0f, playerFoodBarLoc);
+    initData->player.movementSpeed = 5.0f;
     
     initData->allHealthBars[0] = &initData->boat.healthComponent;
     initData->allHealthBars[1] = &initData->player.playerHealth;
@@ -1949,7 +1951,7 @@ extern "C" SAIL_INITIALIZE(SailInitialize)
     //Terrain initialization
     v4 terrainLocation = {10.0f, -1.2f, 10.0f, 0.0f};
     v2 terrainDimensions = {100.0f, 100.0f};
-    v2U terrainSliceDimensions = {400, 400};
+    v2U terrainSliceDimensions = {100, 100};
     initData->allTerrain.land[0] = InitTerrainGrid(terrainLocation, terrainDimensions, terrainSliceDimensions);
 
     
@@ -2684,7 +2686,12 @@ UpdateAllHealthBars(game_state* gameState)
 
 extern "C" SAIL_UPDATE(SailUpdate)
 {
-    //Update our input
+#if FP
+    gameState->playerState = epm_fp;
+#endif
+    
+
+//Update our input
     //Update our camera
     deltaTime = gameDeltaTime;
     msPerFrame = gameState->msPerFrame;
@@ -2744,65 +2751,66 @@ extern "C" SAIL_UPDATE(SailUpdate)
 	}
 	else
 	{
-
-	    if (gameState->newWeatherLevel != gameState->weatherLevel)
+	    if (gameState->playerState == epm_boat)
 	    {
-		UpdateWavesOnWeatherLevel(gameState, &boat->waveInfo.properties, &boat->waveInfo.waveMinMaxProperties);
-		gameState->weatherLevel = gameState->newWeatherLevel;
-	    }
-	    sail_type* main = &boat->sailInfo.mainSail;
+		if (gameState->newWeatherLevel != gameState->weatherLevel)
+		{
+		    UpdateWavesOnWeatherLevel(gameState, &boat->waveInfo.properties, &boat->waveInfo.waveMinMaxProperties);
+		    gameState->weatherLevel = gameState->newWeatherLevel;
+		}
+		sail_type* main = &boat->sailInfo.mainSail;
 
-	    r32 velocity = boat->movementSpeed * deltaTime;
+		r32 velocity = boat->movementSpeed * deltaTime;
 
-	    char tempText[32];
-	    snprintf(tempText, sizeof(tempText), "%f", boat->movementSpeed);
-	    UpdateTextUI(gameState->gameHUD->speedText.uiInfo, tempText, 3);
+		char tempText[32];
+		snprintf(tempText, sizeof(tempText), "%f", boat->movementSpeed);
+		UpdateTextUI(gameState->gameHUD->speedText.uiInfo, tempText, 3);
 
 	    
-	    if (boat->movementSpeed >= boat->topSpeed - 0.2f)
-	    {
-		gameState->gameHUD->maxSpeed.uiInfo->hidden = false;
-	    }
-	    else
-	    {
-		gameState->gameHUD->maxSpeed.uiInfo->hidden = true;
-	    }
+		if (boat->movementSpeed >= boat->topSpeed - 0.2f)
+		{
+		    gameState->gameHUD->maxSpeed.uiInfo->hidden = false;
+		}
+		else
+		{
+		    gameState->gameHUD->maxSpeed.uiInfo->hidden = true;
+		}
 	    
-	    wind_sock* windSock = &boat->windSock;
+		wind_sock* windSock = &boat->windSock;
 
 //	    DebugInputs(controller, padController, boat, gameState);
 
-	    if (controller->two.started)
-	    {
-		controller->two.started = false;
-		boat->sheetHealth.appliedDamage += 10.0f;
-	    }
+		if (controller->two.started)
+		{
+		    controller->two.started = false;
+		    boat->sheetHealth.appliedDamage += 10.0f;
+		}
 	    
-	    UpdateAllHealthBars(gameState);
-	    BoatHealth(boat);
+		UpdateAllHealthBars(gameState);
+		BoatHealth(boat);
 	    
-	    v4 newLocation = {};
-	    if (boat->movementDirection == bmd_forward)
-	    {
-		newLocation = boat->objInfo->modelTransform.location + (boat->forward * velocity);
-	    }
-	    else
-	    {
-		v4 waveDir = GetForwardVector(boat->waveInfo.properties.averageWaveDir, 0.0f);
-		newLocation = boat->objInfo->modelTransform.location + (waveDir * velocity);
+		v4 newLocation = {};
+		if (boat->movementDirection == bmd_forward)
+		{
+		    newLocation = boat->objInfo->modelTransform.location + (boat->forward * velocity);
+		}
+		else
+		{
+		    v4 waveDir = GetForwardVector(boat->waveInfo.properties.averageWaveDir, 0.0f);
+		    newLocation = boat->objInfo->modelTransform.location + (waveDir * velocity);
 
-	    }
+		}
 
-	    r32 stiffness = 100.0f;
-	    r32 damping = 20.0f;
-	    v4 targetLocation = (boat->forward * boat->movementSpeed) * 10.0f * deltaTime;
-	    v4 projectedLocation = boat->objInfo->modelTransform.location + targetLocation;
-	    v4 displacement = projectedLocation - boat->objInfo->modelTransform.location;
-	    v4 springForce = displacement * stiffness;
-	    v4 dampingForce = boat->velocity * damping;
-	    v4 acceleration = springForce - dampingForce;
-	    boat->velocity += acceleration * deltaTime;
-	    boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->velocity * deltaTime);
+		r32 stiffness = 100.0f;
+		r32 damping = 20.0f;
+		v4 targetLocation = (boat->forward * boat->movementSpeed) * 10.0f * deltaTime;
+		v4 projectedLocation = boat->objInfo->modelTransform.location + targetLocation;
+		v4 displacement = projectedLocation - boat->objInfo->modelTransform.location;
+		v4 springForce = displacement * stiffness;
+		v4 dampingForce = boat->velocity * damping;
+		v4 acceleration = springForce - dampingForce;
+		boat->velocity += acceleration * deltaTime;
+		boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->velocity * deltaTime);
 
 	    
 //	    boat->objInfo->modelTransform.location = boat->objInfo->modelTransform.location + (boat->forward * velocity);
@@ -2812,465 +2820,503 @@ extern "C" SAIL_UPDATE(SailUpdate)
 
 
 
-	    boat->objInfo->modelMatrix = CreateModelMatrix(boat->objInfo->modelTransform.scale,
-							   boat->objInfo->modelTransform.rotation,
-							   boat->objInfo->modelTransform.location);
+		boat->objInfo->modelMatrix = CreateModelMatrix(boat->objInfo->modelTransform.scale,
+							       boat->objInfo->modelTransform.rotation,
+							       boat->objInfo->modelTransform.location);
 
 
-	    CalculateCameraLocation(camera, boat);
-	    r32 speedCheck = boat->movementSpeed > (boat->topSpeed - 1.0f);
-	    if ((!gameState->tutorialData.upToSpeed) && (speedCheck))
-	    {
-		gameState->tutorialData.upToSpeed = true;
-	    }
-	    else if ((gameState->tutorialData.upToSpeed) && !speedCheck)
-	    {
-		gameState->tutorialData.upToSpeed = false;
-	    }
-	    if ((padController->one.halfTransitionCount == 1) && (padController->one.endedDown))
-	    {
+		CalculateCameraLocation(camera, boat);
+		r32 speedCheck = boat->movementSpeed > (boat->topSpeed - 1.0f);
+		if ((!gameState->tutorialData.upToSpeed) && (speedCheck))
+		{
+		    gameState->tutorialData.upToSpeed = true;
+		}
+		else if ((gameState->tutorialData.upToSpeed) && !speedCheck)
+		{
+		    gameState->tutorialData.upToSpeed = false;
+		}
+		if ((padController->one.halfTransitionCount == 1) && (padController->one.endedDown))
+		{
 
-		gameState->gameHUD->menuVisible = !gameState->gameHUD->menuVisible;
+		    gameState->gameHUD->menuVisible = !gameState->gameHUD->menuVisible;
 		
-		if (gameState->gameHUD->menuVisible)
-		{
-		    gameState->playMode = epm_play;
-		    ShowHideMenu(gameState, true);		    
-		}
-		else
-		{
-		    gameState->playMode = epm_ui;
-		    ShowHideMenu(gameState, false);		    		    
-		}
-	    }		
+		    if (gameState->gameHUD->menuVisible)
+		    {
+			gameState->playMode = epm_play;
+			ShowHideMenu(gameState, true);		    
+		    }
+		    else
+		    {
+			gameState->playMode = epm_ui;
+			ShowHideMenu(gameState, false);		    		    
+		    }
+		}		
 	    
-	    r32 currSailYaw = main->targetSailRotations.yaw;
-	    r32 currYaw = boat->targetBoatRotations.yaw;
-	    r32 turnSlerp = 10.0f;
+		r32 currSailYaw = main->targetSailRotations.yaw;
+		r32 currYaw = boat->targetBoatRotations.yaw;
+		r32 turnSlerp = 10.0f;
 
-	    if (gameState->playMode == epm_play)
-	    {	    
-		if ((controller->moveDown.started) || (padController->five.halfTransitionCount == 1 && padController->five.endedDown))
-		{
-		    ChangeCamOffset(static_cam_location::scl_left, boat, gameState);
-		    CalculateCameraLocation(camera, boat);
-		    controller->moveDown.started = false;
-		}
+		if (gameState->playMode == epm_play)
+		{	    
+		    if ((controller->moveDown.started) || (padController->five.halfTransitionCount == 1 && padController->five.endedDown))
+		    {
+			ChangeCamOffset(static_cam_location::scl_left, boat, gameState);
+			CalculateCameraLocation(camera, boat);
+			controller->moveDown.started = false;
+		    }
 
-		//E
-		if ((controller->moveUp.started) || (padController->six.halfTransitionCount == 1 && padController->six.endedDown))
-		{
-		    ChangeCamOffset(static_cam_location::scl_right, boat, gameState);
-		    CalculateCameraLocation(camera, boat);
-		    controller->moveUp.started = false;
+		    //E
+		    if ((controller->moveUp.started) || (padController->six.halfTransitionCount == 1 && padController->six.endedDown))
+		    {
+			ChangeCamOffset(static_cam_location::scl_right, boat, gameState);
+			CalculateCameraLocation(camera, boat);
+			controller->moveUp.started = false;
 
-		}
+		    }
 
-		if ((boat->staticCamLocation == scl_right) || (boat->staticCamLocation == scl_left))
-		{
-		    boat->boatCameraMode = bcm_winch;
-		}
-		else
-		{
-		    boat->boatCameraMode = bcm_steer;
-		}
-		v4 zAxis = {0.0f, 1.0f, 0.0f, 0.0f};		
+		    if ((boat->staticCamLocation == scl_right) || (boat->staticCamLocation == scl_left))
+		    {
+			boat->boatCameraMode = bcm_winch;
+		    }
+		    else
+		    {
+			boat->boatCameraMode = bcm_steer;
+		    }
+		    v4 zAxis = {0.0f, 1.0f, 0.0f, 0.0f};		
 
 	    
+
+		    if ((padController->lookRight.endedDown) || (padController->lookLeft.endedDown) ||
+			(padController->lookUp.endedDown) || (padController->lookDown.endedDown))
+		    {
+			camera->xChange = deltaTime * (-padController->rightStickAverageX * PADSENS);
+			camera->yChange = deltaTime * (padController->rightStickAverageY * PADSENS);
+		    }
+
+		    r32 turnSpeed = 0.0f;
+		    if (boat->movementDirection == bmd_forward)
+		    {
+			turnSpeed = (80.0f * boat->movementSpeed) * deltaTime;
+		    }
+		    else
+		    {
+			turnSpeed = 0.5f;
+		    }
+
+
+
+		    r32 turnSailSlerp = 5.0f;
+		    r32 sailTurnSpeed = 0.08f;
+
+		    if (boat->boatCameraMode == bcm_steer)
+		    {
+
+			if (controller->moveLeft.endedDown)
+			{
+
+			    boat->currTargetYaw = boat->targetBoatRotations.y + turnSpeed;
+			}
+			else if (padController->leftTrigger.endedDown)
+			{
+			    boat->currTargetYaw = ProcessGamepadTurnMovement(boat, turnSpeed,
+									     padController->leftTriggerAverage);
+
+			}
+
+		
+			if (controller->moveRight.endedDown || padController->rightTrigger.endedDown)
+			{
+			    boat->currTargetYaw = boat->targetBoatRotations.y - turnSpeed;
+			}
+			else if (padController->rightTrigger.endedDown)
+			{
+			    boat->currTargetYaw = ProcessGamepadTurnMovement(boat, -turnSpeed,
+									     padController->rightTriggerAverage);
+			}
+		    }
+		    else if (boat->boatCameraMode == bcm_winch)
+		    {
+			//change the orientation of the sails
+
+			/*
+			  then flesh out some of the kinks with the rotation and wind direction stuff
+			  then make a input buffer to make it so you have to 'wind' the sails in each direction
+			  using 'asdwa' or 'dsawd' depending on which way you want to rotate the sail
+			*/
+
+			if (padController->leftTrigger.endedDown)
+			{
+			    boat->currTargetYaw = ProcessGamepadTurnMovement(boat, turnSpeed,
+									     padController->leftTriggerAverage);
+			}
+			if (padController->rightTrigger.endedDown)
+			{
+			    boat->currTargetYaw = ProcessGamepadTurnMovement(boat, -turnSpeed,
+									     padController->rightTriggerAverage);
+			}
+
+			r32 sailDeg = 0.5f;
+			if (boat->staticCamLocation == static_cam_location::scl_left)
+			{
+
+			    r32 newYaw = InterpretControllerInformation(padController,
+									ROTATION_CLOCKWISE,
+									boat,
+									&initData->newJoystick,
+									&initData->oldJoystick,
+									&boat->winchL,
+									main->targetSailRotations.y);
+
+			    main->targetYaw = newYaw;		    
+			    if (controller->moveLeft.endedDown)
+			    {
+				main->targetYaw = main->targetSailRotations.y - sailTurnSpeed;
+			    }
+//		    CancelRotationVariance(boat);
+		    
+			}
+			else if (boat->staticCamLocation == static_cam_location::scl_right)
+			{
+			    r32 newYaw = InterpretControllerInformation(padController,
+									ROTATION_COUNTERCLOCKWISE,
+									boat,
+									&initData->newJoystick,
+									&initData->oldJoystick,
+									&boat->winchR,
+									main->targetSailRotations.y);
+		    
+
+			
+			    main->targetYaw = newYaw;
+			    if (controller->moveRight.endedDown)
+			    {
+				main->targetYaw = main->targetSailRotations.y + sailTurnSpeed;
+			    }
+
+//		    CancelRotationVariance(boat);
+			}
+			boat->rOutput = boat->timeSpentWinching;
+			if (boat->timeSpentWinching >= 5.0f)
+			{
+			    boat->sheetHealth.appliedDamage += 10.0f;
+			    boat->timeSpentWinching = 0.0f;
+			}
+		    }
+		}
+		else if (gameState->playMode == epm_ui)
+		{
+		    hud* gameHUD = gameState->gameHUD;
+
+		    if (padController->five.halfTransitionCount == 1 && padController->five.endedDown)
+		    {
+			ChangeUIMode(gameState, true);
+		    }
+		    else if (padController->six.halfTransitionCount == 1 && padController->six.endedDown)
+		    {
+			ChangeUIMode(gameState, false);
+		    }
+		
+		    if (gameHUD->mode == eum_map)
+		    {
+			if ((padController->moveLeft.endedDown) || (padController->moveRight.endedDown) ||
+			    (padController->moveUp.endedDown) || (padController->moveDown.endedDown))
+			{
+			    r32 xChange, yChange;
+			    xChange = deltaTime * (padController->leftStickAverageX * CURSORSENS);
+			    yChange = deltaTime * (-padController->leftStickAverageY * CURSORSENS);
+			    UpdateCursor(xChange,
+					 yChange,
+					 &gameState->gameHUD->cursor,
+					 &gameState->gameHUD->map,
+					 gameFrameworkCode);
+
+		    
+			}
+			if (padController->two.halfTransitionCount == 1 && padController->two.endedDown)
+			{
+			    //start our line segment stuff
+			    if (gameState->gameHUD->numOfDrawnLines <= MAXLINECOUNT - 1)
+			    {
+				v2 adjustedCursor = gameState->gameHUD->cursor.pos;
+				v2 cursorSize = gameState->gameHUD->mapCursor.uiInfo->size;
+
+				adjustedCursor.x = gameState->gameHUD->cursor.pos.x + (cursorSize.x * 0.5f);
+				adjustedCursor.y = gameState->gameHUD->cursor.pos.y + ((cursorSize.y));	
+
+				v2 relativeCursor = adjustedCursor - gameState->gameHUD->map.uiInfo->position;
+			
+				if (gameState->gameHUD->numOfDrawnLines > 0)
+				{
+				    //prev position of line is the start
+				    // a is new start
+				    v2 prevEnd = gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines - 1].b;
+				    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
+					DefineUILineSegment(prevEnd, adjustedCursor);
+
+				    ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
+
+				    v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
+										  gameState->gameHUD->map.uiInfo->position,
+										  gameState->gameHUD->map.uiInfo->size);
+			    
+				    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
+
+				}
+				else
+				{
+				    ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
+				    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
+					DefineUILineSegment(gameState->gameHUD->mapPlayer.ndcPos, adjustedCursor);
+			    
+
+				    v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
+										  gameState->gameHUD->map.uiInfo->position,
+										  gameState->gameHUD->map.uiInfo->size);
+			    
+
+				    gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
+				
+				
+				}
+			
+				(gameState->gameHUD->numOfDrawnLines)++;
+			
+			    }
+		    
+			}
+		    }
+		    else if (gameHUD->mode == eum_health)
+		    {
+
+		    }
+		}	    
+
+		AddWindVariance(&boat->sailInfo);
+		AddBoatRotationVariance(boat);
+		r32 varianceSlerp = 0.3f;
+		r32 addedVariance = Lerp(currYaw, boat->varianceTargetYaw, 1.0f - expf(-deltaTime * varianceSlerp));
+
+		boat->currTargetYaw = (boat->currTargetYaw - boat->targetBoatRotations.yaw) + addedVariance;
+//	    boat->rOutput = boat->currTargetYaw;
+		boat->targetBoatRotations.yaw = Lerp(currYaw, boat->currTargetYaw, 1.0f - expf(-deltaTime * turnSlerp));
+
+
+
+//	    main->targetSailRotations.yaw = Lerp(currSailYaw, main->targetYaw, 1.0f - expf(-deltaTime * turnSailSlerp));
+		main->targetSailRotations.yaw = main->targetYaw;
+
+
+		v4 targetSailRot = QuaternionFromEuler(main->targetSailRotations.pitch,
+						       main->targetSailRotations.yaw,
+						       main->targetSailRotations.roll);
+		v4 t4 = {0.3f, 0.3f, 0.3f, 0.3f};
+		boat->mast->localTransform.rotation = targetSailRot;
+		boat->mast->localMatrix = CreateModelMatrix(boat->mast->localTransform.scale,
+							    boat->mast->localTransform.rotation,
+							    boat->mast->localTransform.location);
+	    
+
+
+	    
+		ApplyBoatWaveRotations(boat, gameState->gameOcean);	
+
+		UpdateBoatVectors(boat);
+
+
+		CalculateCameraLocation(camera, boat);
+
+
+
+
+		//Speeeeeeeeeed is key brother (speedometer code)
+		RotateSpeedOMeter(boat);
+
+	    
+		//Updating the wind sock so I can tell what direction the wind is going
+
+		v4 clearWind = NormalizeV4(boat->sailInfo.windDirection);
+
+		v4 windRotation = CreateQuaternionRotationFromVector(clearWind);
+		windRotation = QuaternionNormalize(windRotation);
+		v4 offset = {0.7f, -0.4f, 5.2f, 0.0f};
+		m4 windMat = MatrixRotationQuaternion(windRotation);
+	
+
+	    
+		v4 normalBoatRot = QuaternionNormalize(boat->objInfo->modelTransform.rotation);
+		m4 boatRotation = MatrixRotationQuaternion(normalBoatRot);
+
+		v4 rotatedOffset = Vector3Transform(offset, boatRotation);
+
+	    
+		v4 boatPos = boat->objInfo->modelTransform.location;
+	
+		windMat.e[3][0] = boatPos.x + rotatedOffset.x;
+		windMat.e[3][1] = boatPos.y + rotatedOffset.y;
+		windMat.e[3][2] = boatPos.z + rotatedOffset.z;
+		windMat.e[3][3] = 1.0f;
+
+		windSock->model->modelMatrix = windMat;
+
+		v2 boatXZ = {boat->forward.x, boat->forward.z};
+		//Destination course update
+
+		/*
+		  Destination gets the location of a cursor location
+		  Once they arrive at that location, we set the new destination to be the location next in the list
+		*/
+
+	    
+	    
+		v2 destXZ = {boat->destLocation.x, boat->destLocation.z};
+		v2 boatLocXZ = {boatPos.x, boatPos.z};
+		v2 toDest = GetDirectionVectorFromTwoPoints(destXZ, boatLocXZ);
+		v4 toDestF = v4{toDest.x, 0.0f, toDest.y, 0.0f};
+		v4 destRots = GetEulerFromForwardD(toDestF);
+		ApplyRotationToUI(gameState->gameHUD->courseDir.uiInfo, destRots.y);
+	    
+		//Wind model
+
+
+
+		v2 north = {0.0f, 1.0f};
+		v2 windXZ = {clearWind.x, clearWind.z};
+		v4 windModelOffset = {-0.4f, 0.3f, 1.8f, 0.0f};	    
+
+		v4 boatForwardRots = GetEulerFromForwardD(boat->forward);
+		r32 boatNorth = SignedAngleBetweenTwoVectorsDegrees(boatXZ, -north);
+		ApplyRotationToUI(gameState->gameHUD->boatDir.uiInfo, boatNorth);
+		r32 windNorth = SignedAngleBetweenTwoVectorsDegrees(windXZ, -north);
+	    
+		ApplyRotationToUI(gameState->gameHUD->windDir.uiInfo, windNorth);
+		//boat forward and world forward
+		boat->windModelTop->modelMatrix = ComputeObjectRotationForForward(boatXZ,
+										  north,
+										  normalBoatRot,
+										  boatPos,
+										  windModelOffset,
+										  boat->windModelTop);
+		//wind forward and world forward, this only needs to change when the wind changes
+		boat->windModelBottom->modelMatrix = ComputeObjectRotationForForward(windXZ,
+										     north,
+										     normalBoatRot,
+										     boatPos,
+										     windModelOffset,
+										     boat->windModelBottom);
+
+
+
+	    
+		UpdateChildModelMatrix(boat->windCardinal, boat->objInfo);
+
+		UpdateChildModelMatrix(boat->winchR.winchModel, boat->objInfo);
+		UpdateChildModelMatrix(boat->winchL.winchModel, boat->objInfo);
+		UpdateChildModelMatrix(boat->speedometerBottom, boat->objInfo);
+		UpdateChildModelMatrix(boat->mast, boat->objInfo);
+	    
+	    }
+	    else if (gameState->playerState == epm_fp)
+	    {
+		fp_player* player = gameState->player;
+		
+		if ((padController->moveLeft.endedDown) || (padController->moveRight.endedDown)
+		    || (padController->moveDown.endedDown) || (padController->moveUp.endedDown))
+		{
+		    //run through player movement physics, this will prb be redone for collision check later
+		    //NOTE: SET DEFAULT VALUES FOR PLAYER
+		    player->forward = camera->front;
+
+		    v4 forward = NormalizeV4(player->forward * padController->leftStickAverageY);
+		    v4 right = NormalizeV4(camera->right * padController->leftStickAverageX);
+		    v4 projectedLocation = (player->position + ((forward + right) * player->movementSpeed) * deltaTime);
+		    projectedLocation.y = player->position.y;
+		    v4 displacement = projectedLocation - player->position;
+		    v4 dt4 = {deltaTime, deltaTime, deltaTime, deltaTime};		    
+		    v4 projectedVelocity = projectedLocation / dt4;
+		    player->velocity = projectedVelocity;
+		    player->position = projectedLocation;
+
+		    player->playerTransform.location = player->position;
+		    camera->position = player->position;
+		}
 
 		if ((padController->lookRight.endedDown) || (padController->lookLeft.endedDown) ||
 		    (padController->lookUp.endedDown) || (padController->lookDown.endedDown))
 		{
 		    camera->xChange = deltaTime * (-padController->rightStickAverageX * PADSENS);
 		    camera->yChange = deltaTime * (padController->rightStickAverageY * PADSENS);
-		}
-
-		r32 turnSpeed = 0.0f;
-		if (boat->movementDirection == bmd_forward)
-		{
-		    turnSpeed = (80.0f * boat->movementSpeed) * deltaTime;
-		}
-		else
-		{
-		    turnSpeed = 0.5f;
-		}
-
-
-
-		r32 turnSailSlerp = 5.0f;
-		r32 sailTurnSpeed = 0.08f;
-
-		if (boat->boatCameraMode == bcm_steer)
-		{
-
-		    if (controller->moveLeft.endedDown)
-		    {
-
-			boat->currTargetYaw = boat->targetBoatRotations.y + turnSpeed;
-		    }
-		    else if (padController->leftTrigger.endedDown)
-		    {
-			boat->currTargetYaw = ProcessGamepadTurnMovement(boat, turnSpeed,
-									 padController->leftTriggerAverage);
-
-		    }
-
-		
-		    if (controller->moveRight.endedDown || padController->rightTrigger.endedDown)
-		    {
-			boat->currTargetYaw = boat->targetBoatRotations.y - turnSpeed;
-		    }
-		    else if (padController->rightTrigger.endedDown)
-		    {
-			boat->currTargetYaw = ProcessGamepadTurnMovement(boat, -turnSpeed,
-									 padController->rightTriggerAverage);
-		    }
-		}
-		else if (boat->boatCameraMode == bcm_winch)
-		{
-		    //change the orientation of the sails
-
-		    /*
-		      then flesh out some of the kinks with the rotation and wind direction stuff
-		      then make a input buffer to make it so you have to 'wind' the sails in each direction
-		      using 'asdwa' or 'dsawd' depending on which way you want to rotate the sail
-		    */
-
-		    if (padController->leftTrigger.endedDown)
-		    {
-			boat->currTargetYaw = ProcessGamepadTurnMovement(boat, turnSpeed,
-									  padController->leftTriggerAverage);
-		    }
-		    if (padController->rightTrigger.endedDown)
-		    {
-			boat->currTargetYaw = ProcessGamepadTurnMovement(boat, -turnSpeed,
-									 padController->rightTriggerAverage);
-		    }
-
-		    r32 sailDeg = 0.5f;
-		    if (boat->staticCamLocation == static_cam_location::scl_left)
-		    {
-
-			r32 newYaw = InterpretControllerInformation(padController,
-								    ROTATION_CLOCKWISE,
-								    boat,
-								    &initData->newJoystick,
-								    &initData->oldJoystick,
-								    &boat->winchL,
-								    main->targetSailRotations.y);
-
-			main->targetYaw = newYaw;		    
-			if (controller->moveLeft.endedDown)
-			{
-			    main->targetYaw = main->targetSailRotations.y - sailTurnSpeed;
-			}
-//		    CancelRotationVariance(boat);
 		    
-		    }
-		    else if (boat->staticCamLocation == static_cam_location::scl_right)
-		    {
-			r32 newYaw = InterpretControllerInformation(padController,
-								    ROTATION_COUNTERCLOCKWISE,
-								    boat,
-								    &initData->newJoystick,
-								    &initData->oldJoystick,
-								    &boat->winchR,
-								    main->targetSailRotations.y);
-		    
-
-			
-			main->targetYaw = newYaw;
-			if (controller->moveRight.endedDown)
-			{
-			    main->targetYaw = main->targetSailRotations.y + sailTurnSpeed;
-			}
-
-//		    CancelRotationVariance(boat);
-		    }
-		    boat->rOutput = boat->timeSpentWinching;
-		    if (boat->timeSpentWinching >= 5.0f)
-		    {
-			boat->sheetHealth.appliedDamage += 10.0f;
-			boat->timeSpentWinching = 0.0f;
-		    }
+		    player->forward = camera->front;
 		}
 	    }
-	    else if (gameState->playMode == epm_ui)
-	    {
-		hud* gameHUD = gameState->gameHUD;
-
-		if (padController->five.halfTransitionCount == 1 && padController->five.endedDown)
-		{
-		    ChangeUIMode(gameState, true);
-		}
-		else if (padController->six.halfTransitionCount == 1 && padController->six.endedDown)
-		{
-		    ChangeUIMode(gameState, false);
-		}
-		
-		if (gameHUD->mode == eum_map)
-		{
-		    if ((padController->moveLeft.endedDown) || (padController->moveRight.endedDown) ||
-			(padController->moveUp.endedDown) || (padController->moveDown.endedDown))
-		    {
-			r32 xChange, yChange;
-			xChange = deltaTime * (padController->leftStickAverageX * CURSORSENS);
-			yChange = deltaTime * (-padController->leftStickAverageY * CURSORSENS);
-			UpdateCursor(xChange,
-				     yChange,
-				     &gameState->gameHUD->cursor,
-				     &gameState->gameHUD->map,
-				     gameFrameworkCode);
-
-		    
-		    }
-		    if (padController->two.halfTransitionCount == 1 && padController->two.endedDown)
-		    {
-			//start our line segment stuff
-			if (gameState->gameHUD->numOfDrawnLines <= MAXLINECOUNT - 1)
-			{
-			    v2 adjustedCursor = gameState->gameHUD->cursor.pos;
-			    v2 cursorSize = gameState->gameHUD->mapCursor.uiInfo->size;
-
-			    adjustedCursor.x = gameState->gameHUD->cursor.pos.x + (cursorSize.x * 0.5f);
-			    adjustedCursor.y = gameState->gameHUD->cursor.pos.y + ((cursorSize.y));	
-
-			    v2 relativeCursor = adjustedCursor - gameState->gameHUD->map.uiInfo->position;
-			
-			    if (gameState->gameHUD->numOfDrawnLines > 0)
-			    {
-				//prev position of line is the start
-				// a is new start
-				v2 prevEnd = gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines - 1].b;
-				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
-				    DefineUILineSegment(prevEnd, adjustedCursor);
-
-				ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
-
-				v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
-									      gameState->gameHUD->map.uiInfo->position,
-									      gameState->gameHUD->map.uiInfo->size);
-			    
-				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
-
-			    }
-			    else
-			    {
-				ui_lines* currentLine = &gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines];
-				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines] =
-				    DefineUILineSegment(gameState->gameHUD->mapPlayer.ndcPos, adjustedCursor);
-			    
-
-				v2 point = ConvertFromPixelCoordsToWorldSpace(relativeCursor,
-									      gameState->gameHUD->map.uiInfo->position,
-									      gameState->gameHUD->map.uiInfo->size);
-			    
-
-				gameState->gameHUD->lines[gameState->gameHUD->numOfDrawnLines].worldPos = point;
-				
-				
-			    }
-			
-			    (gameState->gameHUD->numOfDrawnLines)++;
-			
-			}
-		    
-		    }
-		}
-		else if (gameHUD->mode == eum_health)
-		{
-
-		}
-	    }	    
-
-	    AddWindVariance(&boat->sailInfo);
-	    AddBoatRotationVariance(boat);
-	    r32 varianceSlerp = 0.3f;
-	    r32 addedVariance = Lerp(currYaw, boat->varianceTargetYaw, 1.0f - expf(-deltaTime * varianceSlerp));
-
-	    boat->currTargetYaw = (boat->currTargetYaw - boat->targetBoatRotations.yaw) + addedVariance;
-//	    boat->rOutput = boat->currTargetYaw;
-	    boat->targetBoatRotations.yaw = Lerp(currYaw, boat->currTargetYaw, 1.0f - expf(-deltaTime * turnSlerp));
-
-
-
-//	    main->targetSailRotations.yaw = Lerp(currSailYaw, main->targetYaw, 1.0f - expf(-deltaTime * turnSailSlerp));
-	    main->targetSailRotations.yaw = main->targetYaw;
-
-
-	    v4 targetSailRot = QuaternionFromEuler(main->targetSailRotations.pitch,
-						   main->targetSailRotations.yaw,
-						   main->targetSailRotations.roll);
-	    v4 t4 = {0.3f, 0.3f, 0.3f, 0.3f};
-	    boat->mast->localTransform.rotation = targetSailRot;
-	    boat->mast->localMatrix = CreateModelMatrix(boat->mast->localTransform.scale,
-							boat->mast->localTransform.rotation,
-							boat->mast->localTransform.location);
-	    
-
-
-	    
-	    ApplyBoatWaveRotations(boat, gameState->gameOcean);	
-
-	    UpdateBoatVectors(boat);
-
-
-	    CalculateCameraLocation(camera, boat);
-
-
-
-
-	    //Speeeeeeeeeed is key brother (speedometer code)
-	    RotateSpeedOMeter(boat);
-
-	    
-	    //Updating the wind sock so I can tell what direction the wind is going
-
-	    v4 clearWind = NormalizeV4(boat->sailInfo.windDirection);
-
-	    v4 windRotation = CreateQuaternionRotationFromVector(clearWind);
-	    windRotation = QuaternionNormalize(windRotation);
-	    v4 offset = {0.7f, -0.4f, 5.2f, 0.0f};
-	    m4 windMat = MatrixRotationQuaternion(windRotation);
-	
-
-	    
-	    v4 normalBoatRot = QuaternionNormalize(boat->objInfo->modelTransform.rotation);
-	    m4 boatRotation = MatrixRotationQuaternion(normalBoatRot);
-
-	    v4 rotatedOffset = Vector3Transform(offset, boatRotation);
-
-	    
-	    v4 boatPos = boat->objInfo->modelTransform.location;
-	
-	    windMat.e[3][0] = boatPos.x + rotatedOffset.x;
-	    windMat.e[3][1] = boatPos.y + rotatedOffset.y;
-	    windMat.e[3][2] = boatPos.z + rotatedOffset.z;
-	    windMat.e[3][3] = 1.0f;
-
-	    windSock->model->modelMatrix = windMat;
-
-	    v2 boatXZ = {boat->forward.x, boat->forward.z};
-	    //Destination course update
-
-	    /*
-	      Destination gets the location of a cursor location
-	      Once they arrive at that location, we set the new destination to be the location next in the list
-	     */
-
-	    
-	    
-	    v2 destXZ = {boat->destLocation.x, boat->destLocation.z};
-	    v2 boatLocXZ = {boatPos.x, boatPos.z};
-	    v2 toDest = GetDirectionVectorFromTwoPoints(destXZ, boatLocXZ);
-	    v4 toDestF = v4{toDest.x, 0.0f, toDest.y, 0.0f};
-	    v4 destRots = GetEulerFromForwardD(toDestF);
-	    ApplyRotationToUI(gameState->gameHUD->courseDir.uiInfo, destRots.y);
-	    
-	    //Wind model
-
-
-
-	    v2 north = {0.0f, 1.0f};
-	    v2 windXZ = {clearWind.x, clearWind.z};
-	    v4 windModelOffset = {-0.4f, 0.3f, 1.8f, 0.0f};	    
-
-	    v4 boatForwardRots = GetEulerFromForwardD(boat->forward);
-	    r32 boatNorth = SignedAngleBetweenTwoVectorsDegrees(boatXZ, -north);
-	    ApplyRotationToUI(gameState->gameHUD->boatDir.uiInfo, boatNorth);
-	    r32 windNorth = SignedAngleBetweenTwoVectorsDegrees(windXZ, -north);
-	    
-	    ApplyRotationToUI(gameState->gameHUD->windDir.uiInfo, windNorth);
-	    //boat forward and world forward
-	    boat->windModelTop->modelMatrix = ComputeObjectRotationForForward(boatXZ,
-									      north,
-									      normalBoatRot,
-									      boatPos,
-									      windModelOffset,
-									      boat->windModelTop);
-	    //wind forward and world forward, this only needs to change when the wind changes
-	    boat->windModelBottom->modelMatrix = ComputeObjectRotationForForward(windXZ,
-										 north,
-										 normalBoatRot,
-										 boatPos,
-										 windModelOffset,
-										 boat->windModelBottom);
-
-
-
-	    
-	    UpdateChildModelMatrix(boat->windCardinal, boat->objInfo);
-
-	    UpdateChildModelMatrix(boat->winchR.winchModel, boat->objInfo);
-	    UpdateChildModelMatrix(boat->winchL.winchModel, boat->objInfo);
-	    UpdateChildModelMatrix(boat->speedometerBottom, boat->objInfo);
-	    UpdateChildModelMatrix(boat->mast, boat->objInfo);
-	    
 	}
     }
-
+    
     gameFrameworkCode->GameUpdateCamera(camera);
-    //add check if tutorial complete with tutorialComplete bool that you haven't made yet
-
-
-    LerpUpdateRotationsYaw(&boat->sailInfo.windRotation);
-
-    if (PLAYTUTORIAL)
-	RunPlayerTutorial(gameState, &boat->sailInfo, boat);    
-    boat->sailInfo.windDirection = boat->sailInfo.windRotation.vCurrent;
-
-
-    CheckAndUpdateDestination(boat, gameState->gameHUD);
-    //Update our map
-    //Convert world location to screen locations
-    //Convert screen locations to local screen location
-    //MapValue(world, screen)
-
-    if (!gameState->gameHUD->menuVisible)
+    
+    if (gameState->playerState == epm_boat)
     {
-	ui_update* mapTextureInfo = &initData->gameTextures.textures[tl_ui_map - 1].uiInfo;
-    
-	r32 dX = boat->objInfo->modelTransform.location.x - mapTextureInfo->position.x;
-	r32 dY = boat->objInfo->modelTransform.location.z - mapTextureInfo->position.y;
 
-	r32 scale = 150.0f / 500.0f;
-    
-	r32 offsetX = dX * scale;
-	r32 offsetY = dY * scale;
 
-	r32 xCenter = mapTextureInfo->position.x + (mapTextureInfo->size.x / 2);
-	r32 yCenter = mapTextureInfo->position.y + (mapTextureInfo->size.y / 2);
-    
-	r32 markerX = offsetX + xCenter;
-	r32 markerY = offsetY + yCenter;
 
-	v2 marker = {markerX, markerY};
+	LerpUpdateRotationsYaw(&boat->sailInfo.windRotation);
 
-	v2 testing = ConvertFromPixelCoordsToWorldSpace(marker,
-							gameState->gameHUD->map.uiInfo->position,
-							gameState->gameHUD->map.uiInfo->size);
-	
-	//normalize??
-	v2 uvRange = {0.0f, 1.0f};
-	v2 playerSize = gameState->gameHUD->mapPlayer.uiInfo->size;
+	if (PLAYTUTORIAL)
+	    RunPlayerTutorial(gameState, &boat->sailInfo, boat);    
+	boat->sailInfo.windDirection = boat->sailInfo.windRotation.vCurrent;
 
-	if (gameState->gameHUD->numOfDrawnLines <= 0)
+
+	CheckAndUpdateDestination(boat, gameState->gameHUD);
+	//Update our map
+	//Convert world location to screen locations
+	//Convert screen locations to local screen location
+	//MapValue(world, screen)
+
+	if (!gameState->gameHUD->menuVisible)
 	{
-	    gameState->gameHUD->mapPlayer.ndcPos.x = marker.x + (playerSize.x * 0.5f);
-	    gameState->gameHUD->mapPlayer.ndcPos.y = marker.y + ((playerSize.y * 0.5f) + 15.0f);
-	}
-//Map(marker, uvRange, marker);
-	gameFrameworkCode->GameUpdateUITexture(initData->gameTextures.textures[tl_ui_boat - 1].uiInfo.size,
-					       marker,
-					       &initData->gameTextures.textures[tl_ui_boat - 1].uiInfo,
-					       screenDimensions);
-    }
-
-
-    spawned_obj_info* skybox = initData->skybox;
-    skybox->modelTransform.location = boat->objInfo->modelTransform.location;
-    skybox->modelMatrix = CreateModelMatrix(skybox->modelTransform.scale,
-					    skybox->modelTransform.rotation,
-					    skybox->modelTransform.location);
+	    ui_update* mapTextureInfo = &initData->gameTextures.textures[tl_ui_map - 1].uiInfo;
     
+	    r32 dX = boat->objInfo->modelTransform.location.x - mapTextureInfo->position.x;
+	    r32 dY = boat->objInfo->modelTransform.location.z - mapTextureInfo->position.y;
+
+	    r32 scale = 150.0f / 500.0f;
+    
+	    r32 offsetX = dX * scale;
+	    r32 offsetY = dY * scale;
+
+	    r32 xCenter = mapTextureInfo->position.x + (mapTextureInfo->size.x / 2);
+	    r32 yCenter = mapTextureInfo->position.y + (mapTextureInfo->size.y / 2);
+    
+	    r32 markerX = offsetX + xCenter;
+	    r32 markerY = offsetY + yCenter;
+
+	    v2 marker = {markerX, markerY};
+
+	    v2 testing = ConvertFromPixelCoordsToWorldSpace(marker,
+							    gameState->gameHUD->map.uiInfo->position,
+							    gameState->gameHUD->map.uiInfo->size);
+	
+	    //normalize??
+	    v2 uvRange = {0.0f, 1.0f};
+	    v2 playerSize = gameState->gameHUD->mapPlayer.uiInfo->size;
+
+	    if (gameState->gameHUD->numOfDrawnLines <= 0)
+	    {
+		gameState->gameHUD->mapPlayer.ndcPos.x = marker.x + (playerSize.x * 0.5f);
+		gameState->gameHUD->mapPlayer.ndcPos.y = marker.y + ((playerSize.y * 0.5f) + 15.0f);
+	    }
+//Map(marker, uvRange, marker);
+	    gameFrameworkCode->GameUpdateUITexture(initData->gameTextures.textures[tl_ui_boat - 1].uiInfo.size,
+						   marker,
+						   &initData->gameTextures.textures[tl_ui_boat - 1].uiInfo,
+						   screenDimensions);
+	}
+
+
+	spawned_obj_info* skybox = initData->skybox;
+	skybox->modelTransform.location = boat->objInfo->modelTransform.location;
+	skybox->modelMatrix = CreateModelMatrix(skybox->modelTransform.scale,
+						skybox->modelTransform.rotation,
+						skybox->modelTransform.location);
+    }
 }

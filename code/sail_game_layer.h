@@ -21,6 +21,12 @@
 #define HEALTHBARCOUNT 6
 #define HEALTHBARCOUNT2 HEALTHBARCOUNT * 2
 
+enum player_state
+{
+    epm_boat,
+    epm_fp,
+};
+
 struct uv_offset_result
 {
     v2 lowUV;
@@ -214,6 +220,18 @@ struct fp_player
 {
     health playerHealth;
     health playerFood;
+
+    v2 movementChange;
+
+    v4 forward;
+    v4 stickForward;
+    r32 movementSpeed;
+    
+    v4 velocity;
+    v4 acceleration;
+    v4 position;
+
+    transform playerTransform;
 };
 
 struct game_state
@@ -226,7 +244,9 @@ struct game_state
     hud* gameHUD;
     static_cam_location currentCamLocation;
     play_mode playMode;
+    player_state playerState;
     world_clock worldClock;
+
     fp_player* player;
 
     game_ocean* gameOcean;

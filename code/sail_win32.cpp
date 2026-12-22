@@ -2135,6 +2135,7 @@ int CALLBACK WinMain(HINSTANCE hInstance,
 	    gameState.gameHUD = &gameHUD;
 	    gameState.gameOcean = &sailInitData.gameOcean;
 	    gameState.terrainInfo = &sailInitData.allTerrain;
+	    gameState.player = &sailInitData.player;
 	    for (i32 i = 0; i < HEALTHBARCOUNT; i++)
 	    {
 		gameState.allHealthBars[i] = sailInitData.allHealthBars[i];

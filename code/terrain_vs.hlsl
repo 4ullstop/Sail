@@ -38,7 +38,7 @@ VS_OUTPUT main (VS_INPUT input)
 	
 	float4 pos = float4(input.vPos, 1.0f);
 	output.worldPos = mul(float4(input.vPos, 1.0f), modelWorld).xyz;
-	pos.y += y * 10.0f;
+	pos.y += y * 5.0f;
 
 	pos = mul(pos, modelWorld);
 	pos = mul(pos, view);
